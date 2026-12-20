@@ -1,0 +1,18 @@
+{
+	"name": "@linxiraos/zeta-plugin-research-roundtable",
+	"version": "0.1.0",
+	"description": "Bounded multi-participant research roundtables for Zeta: discussion, critique, synthesis, citations, budgets, cancellation, and optional note/memory handoff.",
+	"type": "module",
+	"license": "MIT",
+	"zeta": {
+		"version": "0.1.0",
+		"extensions": ["./index.ts"],
+		"locales": {
+			"en": "locales/en.json",
+			"zh": "locales/zh.json"
+		}
+	},
+	"scripts": {
+		"test": "bun test"
+	}
+}

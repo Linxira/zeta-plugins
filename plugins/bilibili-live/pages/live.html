@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Bilibili Live · Stream</title>
+		<style>
+			:root {
+				color-scheme: dark;
+				--bg: #0b0d11;
+				--panel: #12151b;
+				--border: #232833;
+				--text: #e6e9ef;
+				--muted: #9aa4b2;
+				--accent: #6ea8fe;
+				--warn: #f0b35a;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				padding: 16px;
+				background: var(--bg);
+				color: var(--text);
+				font:
+					13px/1.6 system-ui,
+					"Segoe UI",
+					sans-serif;
+			}
+			h1 {
+				margin: 0 0 4px;
+				font-size: 15px;
+			}
+			p.sub {
+				margin: 0 0 12px;
+				color: var(--muted);
+			}
+			.status {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 8px 16px;
+				margin-bottom: 12px;
+				padding: 8px 10px;
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: 6px;
+				color: var(--muted);
+			}
+			.status strong {
+				color: var(--text);
+				font-weight: 600;
+			}
+			table {
+				width: 100%;
+				border-collapse: collapse;
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: 6px;
+				overflow: hidden;
+			}
+			th,
+			td {
+				padding: 6px 8px;
+				text-align: left;
+				border-bottom: 1px solid var(--border);
+				vertical-align: top;
+			}
+			th {
+				font-weight: 600;
+				color: var(--muted);
+			}
+			tr:last-child td {
+				border-bottom: 0;
+			}
+			td.seq {
+				width: 4em;
+				color: var(--muted);
+				font-family: ui-monospace, "Cascadia Mono", monospace;
+			}
+			td.kind {
+				width: 8em;
+				color: var(--accent);
+			}
+			td.user {
+				width: 10em;
+			}
+			td.content {
+				word-break: break-word;
+			}
+			tr.highlighted td.kind {
+				color: var(--warn);
+			}
+			.note {
+				margin-top: 10px;
+				color: var(--muted);
+			}
+		</style>
+	</head>
+	<body>
+		<h1>Bilibili Live · Normalized Event Stream</h1>
+		<p class="sub">
+			Read-only view of normalized live events. Sends/replies are never triggered here and always require a Host
+			<code>external.send</code> grant.
+		</p>
+		<div class="status">
+			<span><strong>Source</strong> <span id="source">sample</span></span>
+			<span><strong>Room</strong> <span id="room">—</span></span>
+			<span><strong>Cursor</strong> <span id="cursor">0</span></span>
+			<span><strong>Queue</strong> <span id="queue">0/0</span></span>
+			<span><strong>Send grant</strong> <span id="grant">no</span></span>
+		</div>
+		<table>
+			<thead>
+				<tr>
+					<th>Seq</th>
+					<th>Kind</th>
+					<th>User</th>
+					<th>Content</th>
+				</tr>
+			</thead>
+			<tbody id="rows"></tbody>
+		</table>
+		<div class="note" id="note">
+			Host bridge not detected yet; showing bundled sample events. No network requests are made by this page.
+		</div>
+		<script>
+			(function () {
+				"use strict";
+
+				var MOCK_EVENTS = [
+					{
+						seq: 1,
+						kind: "room_status",
+						user: { id: "", name: "" },
+						content: "Sample stream is live",
+						highlighted: false,
+					},
+					{
+						seq: 2,
+						kind: "danmaku",
+						user: { id: "1001", name: "alice" },
+						content: "hello from the sample feed",
+						highlighted: false,
+					},
+					{
+						seq: 3,
+						kind: "gift",
+						user: { id: "1002", name: "bob" },
+						content: "Starlight Parcel x3",
+						highlighted: false,
+					},
+					{
+						seq: 4,
+						kind: "member",
+						user: { id: "1003", name: "carol" },
+						content: "Captain x1",
+						highlighted: true,
+					},
+					{
+						seq: 5,
+						kind: "super_chat",
+						user: { id: "1004", name: "dave" },
+						content: "great stream!",
+						highlighted: false,
+					},
+				];
+
+				function byId(id) {
+					return document.getElementById(id);
+				}
+
+				function setText(id, value) {
+					var element = byId(id);
+					if (element) element.textContent = String(value);
+				}
+
+				function renderRows(events) {
+					var body = byId("rows");
+					if (!body) return;
+					while (body.firstChild) body.removeChild(body.firstChild);
+					if (!events || events.length === 0) {
+						var emptyRow = document.createElement("tr");
+						var emptyCell = document.createElement("td");
+						emptyCell.colSpan = 4;
+						emptyCell.textContent = "No live events yet.";
+						emptyRow.appendChild(emptyCell);
+						body.appendChild(emptyRow);
+						return;
+					}
+					for (var i = 0; i < events.length; i++) {
+						var event = events[i] || {};
+						var row = document.createElement("tr");
+						if (event.highlighted) row.className = "highlighted";
+						var seqCell = document.createElement("td");
+						seqCell.className = "seq";
+						seqCell.textContent = String(event.seq == null ? "" : event.seq);
+						var kindCell = document.createElement("td");
+						kindCell.className = "kind";
+						kindCell.textContent = String(event.kind || "");
+						var userCell = document.createElement("td");
+						userCell.className = "user";
+						var userName = event.user && typeof event.user.name === "string" ? event.user.name : "";
+						userCell.textContent = userName || "—";
+						var contentCell = document.createElement("td");
+						contentCell.className = "content";
+						contentCell.textContent = String(event.content == null ? "" : event.content);
+						row.appendChild(seqCell);
+						row.appendChild(kindCell);
+						row.appendChild(userCell);
+						row.appendChild(contentCell);
+						body.appendChild(row);
+					}
+				}
+
+				function detailsOf(response) {
+					if (!response) return {};
+					if (response.details && typeof response.details === "object") return response.details;
+					return response;
+				}
+
+				setText("source", "sample");
+				setText("room", "sample");
+				setText("cursor", String(MOCK_EVENTS.length));
+				setText("queue", MOCK_EVENTS.length + "/" + MOCK_EVENTS.length);
+				setText("grant", "no");
+				renderRows(MOCK_EVENTS);
+
+				var attempts = 0;
+				var timer = null;
+
+				function connectBridge() {
+					var bridge = window.__zetaPage;
+					if (!bridge || typeof bridge.callTool !== "function") {
+						attempts += 1;
+						if (attempts >= 20 && timer !== null) {
+							clearInterval(timer);
+							timer = null;
+						}
+						return;
+					}
+					if (timer !== null) {
+						clearInterval(timer);
+						timer = null;
+					}
+					Promise.resolve()
+						.then(function () {
+							return typeof bridge.ready === "function" ? bridge.ready() : undefined;
+						})
+						.then(function () {
+							return bridge.callTool("bilibili_live_status", {});
+						})
+						.then(function (statusResponse) {
+							var status = detailsOf(statusResponse);
+							setText("source", "host bridge");
+							setText("room", status.roomId || "—");
+							setText("cursor", status.cursor == null ? "0" : status.cursor);
+							if (status.queue) {
+								setText("queue", (status.queue.size || 0) + "/" + (status.queue.maxSize || 0));
+							}
+							var granted = status.grants && status.grants.externalSend === true;
+							setText("grant", granted ? "yes" : "no");
+							return bridge.callTool("bilibili_live_events", { limit: 50 });
+						})
+						.then(function (eventsResponse) {
+							var details = detailsOf(eventsResponse);
+							var events = Array.isArray(details.events) ? details.events : [];
+							renderRows(events);
+							setText("note", "Showing normalized events from the Host pipeline. No network requests are made by this page.");
+						})
+						.catch(function () {
+							setText("source", "sample");
+							setText("note", "Host bridge unavailable; showing bundled sample events. No network requests are made by this page.");
+						});
+				}
+
+				timer = setInterval(connectBridge, 200);
+				connectBridge();
+			})();
+		</script>
+	</body>
+</html>

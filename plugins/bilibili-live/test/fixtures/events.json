@@ -1,0 +1,50 @@
+{
+	"danmaku": {
+		"kind": "danmaku",
+		"id": "dm-1",
+		"roomId": "12345",
+		"timestamp": 1700000000000,
+		"user": { "id": "1001", "name": "alice" },
+		"content": "hello from fixture"
+	},
+	"super_chat": {
+		"kind": "super_chat",
+		"id": "sc-1",
+		"roomId": "12345",
+		"timestamp": 1700000000001,
+		"user": { "id": "1002", "name": "bob" },
+		"content": "great stream",
+		"price": 120
+	},
+	"gift": {
+		"kind": "gift",
+		"id": "gf-1",
+		"roomId": "12345",
+		"timestamp": 1700000000002,
+		"user": { "id": "1003", "name": "carol" },
+		"giftName": "Starlight Parcel",
+		"count": 3,
+		"action": "sent",
+		"coinType": "gold",
+		"totalCoin": 15000
+	},
+	"member": {
+		"kind": "member",
+		"id": "mb-1",
+		"roomId": "12345",
+		"timestamp": 1700000000003,
+		"user": { "id": "1004", "name": "dave" },
+		"guardLevel": 3,
+		"count": 1,
+		"price": 198
+	},
+	"room_status": {
+		"kind": "room_status",
+		"id": "rs-1",
+		"roomId": "12345",
+		"timestamp": 1700000000004,
+		"liveStatus": 1,
+		"title": "Fixture stream",
+		"viewerCount": 42
+	}
+}

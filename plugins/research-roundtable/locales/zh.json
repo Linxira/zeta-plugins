@@ -1,0 +1,18 @@
+{
+	"tool.label": "研究圆桌",
+	"tool.description": "通过宿主模型适配器运行有界的多参与者研究圆桌（讨论、批评、综合），返回发言记录、引用证据、用量与最终报告。",
+	"command.description": "运行有界研究圆桌（讨论、批评、综合）",
+	"command.usage": "用法：/roundtable <主题> [--rounds N] [--max-turns N] [--max-tokens N] [--max-cost USD] [--timeout-ms N] [--note 文本] [--objective 文本] [--model A,B] [--memory-query 查询] [--save-memory]",
+	"command.emptyTopic": "请提供研究主题：/roundtable <主题>",
+	"command.invalidArgs": "圆桌参数无效",
+	"command.memorySaved": "圆桌摘要已保存到记忆。",
+	"command.memorySaveFailed": "无法将圆桌摘要保存到记忆",
+	"command.memoryUnavailable": "已请求保存记忆，但当前宿主没有可写的记忆运行时。",
+	"error.topicRequired": "需要非空的研究主题。",
+	"error.adapterUnavailable": "宿主模型适配器不可用：当前会话不支持侧轮调用（runEphemeralTurn），未进行任何模型调用。",
+	"error.runFailed": "研究圆桌运行失败",
+	"report.title": "研究圆桌",
+	"report.status": "状态",
+	"report.degraded": "降级模式",
+	"report.sources": "引用来源"
+}

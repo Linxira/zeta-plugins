@@ -1,0 +1,12 @@
+{
+	"command.help": "Notes & Whiteboard\nStorage: {root}\nNotes: {count}\nUsage: /notes-whiteboard [list [limit] | search <terms> | pages]\nPages: {notes} | {whiteboard}",
+	"command.pages": "Notes page: {notes}\nWhiteboard page: {whiteboard}",
+	"command.list.empty": "No notes yet.",
+	"command.list.header": "{count} note(s)",
+	"command.row": "• {title} ({id}) — {summary}",
+	"command.row.no_summary": "(no summary)",
+	"command.search.usage": "Usage: /notes-search <terms>",
+	"command.search.none": "No notes matched \"{query}\".",
+	"command.search.header": "{count} note(s) matched \"{query}\"",
+	"command.error": "Notes & Whiteboard error: {message}"
+}

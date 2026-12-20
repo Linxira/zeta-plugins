@@ -1,0 +1,31 @@
+{
+	"id": "bilibili-live",
+	"name": "Bilibili Live",
+	"description": "Normalize Bilibili live danmaku, gift, member, and room-status events into a bounded deduplicated stream with cursor access, moderation hooks, and explicit Host-granted outbound reply/send requests. Connector callbacks are supplied by the Host; no stream keys, cookies, or network access live in the plugin.",
+	"category": "live",
+	"official": true,
+	"ui": {
+		"panels": [
+			{
+				"id": "status",
+				"title": "Live status",
+				"kind": "list",
+				"source": { "tool": "bilibili_live_status" },
+				"columns": ["field", "value"]
+			},
+			{
+				"id": "events",
+				"title": "Live events",
+				"kind": "list",
+				"source": { "tool": "bilibili_live_events", "args": { "limit": 20 } },
+				"columns": ["seq", "kind", "user", "content"]
+			},
+			{
+				"id": "stream",
+				"title": "Live stream",
+				"kind": "html",
+				"entry": "pages/live.html"
+			}
+		]
+	}
+}

@@ -1,0 +1,20 @@
+{
+	"command.status": "Voice: {state} | adapter: {adapter} | granted: {granted} | missing: {missing} | roles: {roles}",
+	"command.cancelled": "Voice session cancelled.",
+	"command.idle": "Voice session is already idle.",
+	"command.barge_in": "Barge-in: now {state}.",
+	"command.barge_in_unavailable": "Cannot barge in while {state}.",
+	"command.unknown": "Unknown voice-realtime action \"{action}\". Use: status, cancel, barge-in.",
+	"state.idle": "idle",
+	"state.listening": "listening",
+	"state.thinking": "thinking",
+	"state.speaking": "speaking",
+	"permission.microphone": "microphone",
+	"permission.audio-device": "audio-device",
+	"permission.external-send": "external-send",
+	"permission.none": "none",
+	"adapter.configured": "configured",
+	"adapter.missing": "unavailable",
+	"role.external": "external",
+	"role.unavailable": "unavailable"
+}

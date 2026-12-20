@@ -1,0 +1,18 @@
+{
+	"name": "@linxiraos/zeta-plugin-stream-persona",
+	"version": "0.1.0",
+	"description": "Livestream persona and director slice for Zeta: stream planning/status, audience reaction decisions, action cue whitelist, moderation/escalation gates, cooldowns/budgets, stop/pause/safe-mode, and optional adapter composition with voice-realtime, companion, memory-layered, and bilibili-live. Credentials, monetization, stream keys, and platform publishing stay Host-only.",
+	"type": "module",
+	"license": "MIT",
+	"zeta": {
+		"version": "1.0.0",
+		"extensions": ["./index.ts"],
+		"locales": {
+			"en": "locales/en.json",
+			"zh": "locales/zh.json"
+		}
+	},
+	"scripts": {
+		"test": "bun test"
+	}
+}

@@ -1,0 +1,61 @@
+name: Refresh official plugin catalog DB
+
+on:
+  schedule:
+    # Rebuild the rolling catalog daily even when no plugin changed.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".zeta-plugin/**"
+      - "plugins/**"
+      - "scripts/**"
+      - "package.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: official-plugin-catalog
+  cancel-in-progress: false
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install workspace dependencies
+        run: bun install --no-save
+      - name: Check manifests and marketplace catalog
+        run: bun run check
+      - name: Test plugins
+        run: bun test plugins
+      - name: Build catalog database and release assets
+        run: bun scripts/package-plugins.ts --out dist/catalog --tag plugin-db-latest --ref main
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-plugin-catalog
+          path: dist/catalog/*
+          retention-days: 14
+      - name: Publish rolling catalog release
+        shell: bash
+        run: |
+          if gh release view plugin-db-latest >/dev/null 2>&1; then
+            gh release upload plugin-db-latest dist/catalog/* --clobber
+            gh release edit plugin-db-latest \
+              --title "Official plugin catalog (latest)" \
+              --notes "Rolling plugin catalog built from \`main\`. Latest \`catalog.json\`, \`marketplace.json\`, \`SHA256SUMS\`, and installable plugin archives." \
+              --prerelease
+          else
+            gh release create plugin-db-latest dist/catalog/* \
+              --title "Official plugin catalog (latest)" \
+              --notes "Rolling plugin catalog built from \`main\`. Latest \`catalog.json\`, \`marketplace.json\`, \`SHA256SUMS\`, and installable plugin archives." \
+              --prerelease
+          fi

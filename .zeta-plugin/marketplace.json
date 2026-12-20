@@ -1,0 +1,62 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "zeta-official",
+  "owner": {
+    "name": "Linxira-OS"
+  },
+  "metadata": {
+    "description": "Official Zeta plugins: voice, memory, research, companion 2D/3D, vision, notes, live connectors and livestream persona",
+    "version": "0.1.0",
+    "pluginRoot": "./plugins"
+  },
+  "plugins": [
+    {
+      "name": "voice-realtime",
+      "description": "Realtime/voice-first TTS/STT/audio conversation plugin",
+      "source": "./plugins/voice-realtime",
+      "category": "media"
+    },
+    {
+      "name": "memory-layered",
+      "description": "Layered memory and local RAG plugin with explicit scope isolation and promotion review",
+      "source": "./plugins/memory-layered",
+      "category": "memory"
+    },
+    {
+      "name": "research-roundtable",
+      "description": "Bounded multi-model research, critique and synthesis workflows",
+      "source": "./plugins/research-roundtable",
+      "category": "productivity"
+    },
+    {
+      "name": "companion",
+      "description": "Unified 2D Live2D and 3D VRM companion with pet mode and action APIs",
+      "source": "./plugins/companion",
+      "category": "media"
+    },
+    {
+      "name": "vision-multimodal",
+      "description": "Vision fallback and multimodal image handling plugin",
+      "source": "./plugins/vision-multimodal",
+      "category": "media"
+    },
+    {
+      "name": "notes-whiteboard",
+      "description": "Notes and whiteboard plugin with offline pages and safe storage",
+      "source": "./plugins/notes-whiteboard",
+      "category": "productivity"
+    },
+    {
+      "name": "bilibili-live",
+      "description": "Bilibili live danmaku/member/gift event connector with explicit Host grants",
+      "source": "./plugins/bilibili-live",
+      "category": "integrations"
+    },
+    {
+      "name": "stream-persona",
+      "description": "Livestream persona and director composing voice, companion, memory and live chat",
+      "source": "./plugins/stream-persona",
+      "category": "media"
+    }
+  ]
+}

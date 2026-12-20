@@ -1,0 +1,17 @@
+{
+	"id": "vision-multimodal",
+	"name": "Vision Multimodal",
+	"description": "Vision fallback status and bounded image-analysis requests using the Host model capability/adapter contract; never claims visual facts without a vision result and exposes no computer-use surface.",
+	"category": "multimodal",
+	"official": true,
+	"ui": {
+		"panels": [
+			{
+				"id": "status",
+				"title": "Vision status",
+				"kind": "form",
+				"source": { "tool": "vision_fallback_status", "args": {} }
+			}
+		]
+	}
+}

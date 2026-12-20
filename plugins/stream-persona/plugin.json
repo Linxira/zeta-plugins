@@ -1,0 +1,7 @@
+{
+	"id": "stream-persona",
+	"name": "Stream Persona",
+	"description": "Livestream persona and director slice: stream goal/segment planning, audience reaction decisions, action cue whitelist, moderation/escalation gates, cooldowns/budgets, and optional composition with voice-realtime, companion, memory-layered, and bilibili-live adapters. Monetization, stream keys, account credentials, and platform publishing are never model-controlled.",
+	"category": "stream",
+	"official": true
+}

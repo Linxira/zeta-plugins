@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+		/>
+		<title>Notes · Notes &amp; Whiteboard</title>
+		<style>
+			:root {
+				color-scheme: dark;
+				--bg: #0b0d11;
+				--panel: #12151b;
+				--panel-2: #171b23;
+				--border: #232833;
+				--text: #e6e9ef;
+				--muted: #9aa4b2;
+				--accent: #6ea8fe;
+				--error: #f87171;
+				--warning: #fbbf24;
+				--ok: #4ade80;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			html,
+			body {
+				height: 100%;
+				margin: 0;
+			}
+			body {
+				display: flex;
+				flex-direction: column;
+				background: var(--bg);
+				color: var(--text);
+				font:
+					13px/1.55 system-ui,
+					"Segoe UI",
+					sans-serif;
+			}
+			header {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 12px;
+				padding: 10px 14px;
+				border-bottom: 1px solid var(--border);
+				background: var(--panel);
+			}
+			header h1 {
+				margin: 0;
+				font-size: 15px;
+				font-weight: 600;
+			}
+			header .subtitle {
+				color: var(--muted);
+				font-size: 12px;
+			}
+			main {
+				display: grid;
+				grid-template-columns: minmax(200px, 280px) minmax(0, 1fr);
+				flex: 1 1 auto;
+				min-height: 0;
+			}
+			aside {
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+				padding: 12px;
+				border-right: 1px solid var(--border);
+				background: var(--panel);
+				min-height: 0;
+			}
+			.search-row {
+				display: flex;
+				gap: 6px;
+			}
+			input[type="text"],
+			input[type="search"] {
+				min-width: 0;
+				flex: 1 1 auto;
+				padding: 6px 8px;
+				border: 1px solid var(--border);
+				border-radius: 5px;
+				background: var(--panel-2);
+				color: var(--text);
+				font: inherit;
+			}
+			button {
+				padding: 6px 10px;
+				border: 1px solid var(--border);
+				border-radius: 5px;
+				background: var(--panel-2);
+				color: var(--text);
+				font: inherit;
+				cursor: pointer;
+			}
+			button:hover {
+				border-color: var(--accent);
+			}
+			#note-list {
+				list-style: none;
+				margin: 0;
+				padding: 0;
+				overflow: auto;
+				flex: 1 1 auto;
+				display: flex;
+				flex-direction: column;
+				gap: 4px;
+			}
+			#note-list li.empty {
+				color: var(--muted);
+				padding: 8px;
+			}
+			.note-item {
+				display: flex;
+				flex-direction: column;
+				align-items: flex-start;
+				gap: 2px;
+				width: 100%;
+				text-align: left;
+				padding: 8px;
+				background: var(--panel-2);
+				border: 1px solid transparent;
+			}
+			.note-item.selected {
+				border-color: var(--accent);
+			}
+			.note-item-title {
+				font-weight: 600;
+				overflow-wrap: anywhere;
+			}
+			.note-item-meta {
+				color: var(--muted);
+				font-size: 11px;
+				display: -webkit-box;
+				-webkit-line-clamp: 2;
+				-webkit-box-orient: vertical;
+				overflow: hidden;
+			}
+			.editor {
+				display: flex;
+				flex-direction: column;
+				gap: 8px;
+				padding: 12px;
+				min-height: 0;
+			}
+			.editor-fields {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+				gap: 8px;
+			}
+			.editor-fields label {
+				display: flex;
+				flex-direction: column;
+				gap: 3px;
+				color: var(--muted);
+				font-size: 11px;
+			}
+			.workspace {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+				gap: 10px;
+				flex: 1 1 auto;
+				min-height: 0;
+			}
+			#note-content {
+				width: 100%;
+				height: 100%;
+				min-height: 200px;
+				resize: none;
+				padding: 10px;
+				border: 1px solid var(--border);
+				border-radius: 6px;
+				background: var(--panel);
+				color: var(--text);
+				font-family: ui-monospace, "Cascadia Mono", monospace;
+				font-size: 12px;
+				line-height: 1.55;
+			}
+			#preview {
+				overflow: auto;
+				padding: 10px 14px;
+				border: 1px solid var(--border);
+				border-radius: 6px;
+				background: var(--panel);
+				overflow-wrap: anywhere;
+			}
+			#preview h1,
+			#preview h2,
+			#preview h3,
+			#preview h4,
+			#preview h5,
+			#preview h6 {
+				margin: 0.5em 0 0.35em;
+				line-height: 1.3;
+			}
+			#preview h1 {
+				font-size: 1.5em;
+			}
+			#preview h2 {
+				font-size: 1.3em;
+			}
+			#preview h3 {
+				font-size: 1.15em;
+			}
+			#preview p,
+			#preview ul,
+			#preview ol,
+			#preview blockquote,
+			#preview pre {
+				margin: 0.5em 0;
+			}
+			#preview code {
+				font-family: ui-monospace, "Cascadia Mono", monospace;
+				background: var(--panel-2);
+				padding: 1px 4px;
+				border-radius: 3px;
+				font-size: 0.92em;
+			}
+			#preview pre {
+				overflow: auto;
+				padding: 8px;
+				background: var(--panel-2);
+				border-radius: 5px;
+			}
+			#preview pre code {
+				background: transparent;
+				padding: 0;
+			}
+			#preview blockquote {
+				border-left: 3px solid var(--border);
+				padding-left: 10px;
+				color: var(--muted);
+			}
+			#preview hr {
+				border: 0;
+				border-top: 1px solid var(--border);
+				margin: 0.75em 0;
+			}
+			.actions {
+				display: flex;
+				align-items: center;
+				gap: 10px;
+				flex-wrap: wrap;
+			}
+			#status {
+				color: var(--muted);
+				font-size: 12px;
+				overflow-wrap: anywhere;
+			}
+			#status[data-kind="error"] {
+				color: var(--error);
+			}
+			#status[data-kind="warning"] {
+				color: var(--warning);
+			}
+			#status[data-kind="ok"] {
+				color: var(--ok);
+			}
+			@media (max-width: 760px) {
+				main {
+					grid-template-columns: 1fr;
+				}
+				aside {
+					border-right: 0;
+					border-bottom: 1px solid var(--border);
+					max-height: 40vh;
+				}
+				.workspace {
+					grid-template-columns: 1fr;
+				}
+				#note-content {
+					min-height: 160px;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<div>
+				<h1>Notes</h1>
+				<div class="subtitle">Offline Markdown workspace · local text preview only</div>
+			</div>
+			<div class="actions">
+				<button id="refresh-notes" type="button">Refresh</button>
+				<button id="new-note" type="button">New note</button>
+			</div>
+		</header>
+		<main>
+			<aside>
+				<div class="search-row">
+					<input id="note-search" type="search" placeholder="Search notes" aria-label="Search notes" />
+				</div>
+				<ul id="note-list" aria-label="Notes"></ul>
+			</aside>
+			<section class="editor">
+				<div class="editor-fields">
+					<label>
+						Title
+						<input id="note-title" type="text" maxlength="200" placeholder="Note title" />
+					</label>
+					<label>
+						Tags
+						<input id="note-tags" type="text" placeholder="comma, separated, tags" />
+					</label>
+				</div>
+				<div class="workspace">
+					<textarea id="note-content" spellcheck="false" aria-label="Markdown content" placeholder="Write Markdown here…"></textarea>
+					<article id="preview" aria-label="Preview"></article>
+				</div>
+				<div class="actions">
+					<button id="save-note" type="button">Save</button>
+					<span id="status" data-kind="info"></span>
+				</div>
+			</section>
+		</main>
+		<script>
+			(function () {
+				"use strict";
+
+				var LIMITS = {
+					title: 200,
+					contentBytes: 131072,
+					tags: 32,
+					tag: 48
+				};
+				var STORAGE_KEY = "notes-whiteboard:notes:v1";
+				var state = { notes: [], selectedId: null, bridge: null, query: "" };
+
+				function byId(id) {
+					return document.getElementById(id);
+				}
+
+				var searchInput = byId("note-search");
+				var listEl = byId("note-list");
+				var titleInput = byId("note-title");
+				var tagsInput = byId("note-tags");
+				var contentInput = byId("note-content");
+				var previewEl = byId("preview");
+				var statusEl = byId("status");
+				var saveButton = byId("save-note");
+				var newButton = byId("new-note");
+				var refreshButton = byId("refresh-notes");
+
+				function setStatus(message, kind) {
+					statusEl.textContent = message;
+					statusEl.dataset.kind = kind || "info";
+				}
+
+				function hostNotify(level, message) {
+					if (!state.bridge || typeof state.bridge.notify !== "function") return;
+					try {
+						state.bridge.notify(level, message);
+					} catch (error) {
+						/* The Host bridge is optional. */
+					}
+				}
+
+				function utf8Length(text) {
+					if (typeof TextEncoder !== "undefined") {
+						return new TextEncoder().encode(text).length;
+					}
+					var bytes = 0;
+					for (var index = 0; index < text.length; index += 1) {
+						var code = text.charCodeAt(index);
+						if (code < 0x80) bytes += 1;
+						else if (code < 0x800) bytes += 2;
+						else if (code >= 0xd800 && code <= 0xdbff) {
+							bytes += 4;
+							index += 1;
+						} else bytes += 3;
+					}
+					return bytes;
+				}
+
+				function appendInline(parent, source, depth) {
+					var text = String(source == null ? "" : source);
+					var level = depth || 0;
+					if (level > 4) {
+						parent.appendChild(document.createTextNode(text));
+						return;
+					}
+					var buffer = "";
+					function flush() {
+						if (buffer !== "") {
+							parent.appendChild(document.createTextNode(buffer));
+							buffer = "";
+						}
+					}
+					var index = 0;
+					while (index < text.length) {
+						var character = text.charAt(index);
+						if (character === "\\" && index + 1 < text.length) {
+							buffer += text.charAt(index + 1);
+							index += 2;
+							continue;
+						}
+						if (character === "`") {
+							var codeEnd = text.indexOf("`", index + 1);
+							if (codeEnd > index) {
+								flush();
+								var codeEl = document.createElement("code");
+								codeEl.textContent = text.slice(index + 1, codeEnd);
+								parent.appendChild(codeEl);
+								index = codeEnd + 1;
+								continue;
+							}
+						}
+						if (character === "!" && text.charAt(index + 1) === "[") {
+							var altClose = text.indexOf("](", index + 2);
+							if (altClose !== -1) {
+								var altEnd = text.indexOf(")", altClose + 2);
+								if (altEnd !== -1) {
+									flush();
+									appendInline(parent, text.slice(index + 2, altClose), level + 1);
+									index = altEnd + 1;
+									continue;
+								}
+							}
+						}
+						if (character === "[") {
+							var labelClose = text.indexOf("](", index + 1);
+							if (labelClose !== -1) {
+								var linkEnd = text.indexOf(")", labelClose + 2);
+								if (linkEnd !== -1) {
+									flush();
+									appendInline(parent, text.slice(index + 1, labelClose), level + 1);
+									index = linkEnd + 1;
+									continue;
+								}
+							}
+						}
+						var pair = text.slice(index, index + 2);
+						if (pair === "**" || pair === "__") {
+							var strongEnd = text.indexOf(pair, index + 2);
+							if (strongEnd !== -1) {
+								flush();
+								var strongEl = document.createElement("strong");
+								appendInline(strongEl, text.slice(index + 2, strongEnd), level + 1);
+								parent.appendChild(strongEl);
+								index = strongEnd + 2;
+								continue;
+							}
+						}
+						if (pair === "~~") {
+							var strikeEnd = text.indexOf("~~", index + 2);
+							if (strikeEnd !== -1) {
+								flush();
+								var delEl = document.createElement("del");
+								appendInline(delEl, text.slice(index + 2, strikeEnd), level + 1);
+								parent.appendChild(delEl);
+								index = strikeEnd + 2;
+								continue;
+							}
+						}
+						if (character === "*" || character === "_") {
+							var emEnd = text.indexOf(character, index + 1);
+							if (emEnd > index + 1 && !/\s/.test(text.charAt(index + 1))) {
+								flush();
+								var emEl = document.createElement("em");
+								appendInline(emEl, text.slice(index + 1, emEnd), level + 1);
+								parent.appendChild(emEl);
+								index = emEnd + 1;
+								continue;
+							}
+						}
+						buffer += character;
+						index += 1;
+					}
+					flush();
+				}
+
+				function renderMarkdown(container, markdown) {
+					container.replaceChildren();
+					var source = String(markdown == null ? "" : markdown);
+					if (source.length > 200000) source = source.slice(0, 200000);
+					var lines = source.replace(/\r\n?/g, "\n").split("\n");
+					var index = 0;
+					while (index < lines.length) {
+						var line = lines[index];
+						var fenceMatch = /^\s*(```|~~~)/.exec(line);
+						if (fenceMatch) {
+							var marker = fenceMatch[1];
+							index += 1;
+							var codeLines = [];
+							while (index < lines.length && lines[index].trim() !== marker) {
+								codeLines.push(lines[index]);
+								index += 1;
+							}
+							if (index < lines.length) index += 1;
+							var preEl = document.createElement("pre");
+							var codeEl = document.createElement("code");
+							codeEl.textContent = codeLines.join("\n");
+							preEl.appendChild(codeEl);
+							container.appendChild(preEl);
+							continue;
+						}
+						if (/^\s*$/.test(line)) {
+							index += 1;
+							continue;
+						}
+						var headingMatch = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line);
+						if (headingMatch) {
+							var headingEl = document.createElement("h" + headingMatch[1].length);
+							appendInline(headingEl, headingMatch[2].trim(), 0);
+							container.appendChild(headingEl);
+							index += 1;
+							continue;
+						}
+						if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+							container.appendChild(document.createElement("hr"));
+							index += 1;
+							continue;
+						}
+						if (/^\s{0,3}>\s?/.test(line)) {
+							var quoteLines = [];
+							while (index < lines.length && /^\s{0,3}>\s?/.test(lines[index])) {
+								quoteLines.push(lines[index].replace(/^\s{0,3}>\s?/, ""));
+								index += 1;
+							}
+							var blockquoteEl = document.createElement("blockquote");
+							var quotePara = document.createElement("p");
+							appendInline(quotePara, quoteLines.join(" "), 0);
+							blockquoteEl.appendChild(quotePara);
+							container.appendChild(blockquoteEl);
+							continue;
+						}
+						if (/^\s{0,3}[-*+]\s+/.test(line)) {
+							var ulEl = document.createElement("ul");
+							while (index < lines.length && /^\s{0,3}[-*+]\s+/.test(lines[index])) {
+								var liEl = document.createElement("li");
+								appendInline(liEl, lines[index].replace(/^\s{0,3}[-*+]\s+/, ""), 0);
+								ulEl.appendChild(liEl);
+								index += 1;
+							}
+							container.appendChild(ulEl);
+							continue;
+						}
+						if (/^\s{0,3}\d+[.)]\s+/.test(line)) {
+							var olEl = document.createElement("ol");
+							while (index < lines.length && /^\s{0,3}\d+[.)]\s+/.test(lines[index])) {
+								var oliEl = document.createElement("li");
+								appendInline(oliEl, lines[index].replace(/^\s{0,3}\d+[.)]\s+/, ""), 0);
+								olEl.appendChild(oliEl);
+								index += 1;
+							}
+							container.appendChild(olEl);
+							continue;
+						}
+						var paragraphLines = [];
+						while (index < lines.length) {
+							var candidate = lines[index];
+							if (
+								/^\s*$/.test(candidate) ||
+								/^\s*(```|~~~)/.test(candidate) ||
+								/^\s{0,3}#{1,6}\s+/.test(candidate) ||
+								/^\s{0,3}>\s?/.test(candidate) ||
+								/^\s{0,3}[-*+]\s+/.test(candidate) ||
+								/^\s{0,3}\d+[.)]\s+/.test(candidate) ||
+								/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(candidate)
+							) {
+								break;
+							}
+							paragraphLines.push(candidate.trim());
+							index += 1;
+						}
+						if (paragraphLines.length === 0) {
+							index += 1;
+							continue;
+						}
+						var paragraphEl = document.createElement("p");
+						appendInline(paragraphEl, paragraphLines.join(" "), 0);
+						container.appendChild(paragraphEl);
+					}
+				}
+
+				function updatePreview() {
+					renderMarkdown(previewEl, contentInput.value);
+				}
+
+				function summarize(text) {
+					var plain = String(text || "")
+						.replace(/\r\n?/g, "\n")
+						.split("\n")
+						.map(function (line) {
+							return line
+								.replace(/^\s{0,3}#{1,6}\s+/, "")
+								.replace(/^\s{0,3}>\s?/, "")
+								.replace(/^\s*([-*+]|\d+[.)])\s+/, "")
+								.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+								.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+								.replace(/`([^`]*)`/g, "$1")
+								.replace(/<[^>]*>/g, " ")
+								.replace(/(\*\*|__|\*|_|~~)/g, "")
+								.trim();
+						})
+						.filter(function (line) {
+							return line.length > 0;
+						})
+						.join(" ")
+						.replace(/\s+/g, " ")
+						.trim();
+					if (plain.length > 160) plain = plain.slice(0, 159) + "…";
+					return plain;
+				}
+
+				function seedNote() {
+					return {
+						schemaVersion: 1,
+						id: "welcome",
+						title: "Welcome to Notes",
+						content:
+							"# Welcome to Notes\n\nWrite **Markdown** here. The preview is local-only and never loads external resources.\n\n- Search from the left\n- Edit on the right\n- Save writes through the plugin tool when the Host bridge is present",
+						tags: ["guide"],
+						summary: "Welcome to Notes Write Markdown here.",
+						createdAt: "2026-01-01T00:00:00.000Z",
+						updatedAt: "2026-01-01T00:00:00.000Z"
+					};
+				}
+
+				function isLocalNote(value) {
+					return (
+						value !== null &&
+						typeof value === "object" &&
+						typeof value.id === "string" &&
+						typeof value.title === "string" &&
+						typeof value.content === "string"
+					);
+				}
+
+				function loadLocalNotes() {
+					try {
+						var raw = window.localStorage.getItem(STORAGE_KEY);
+						if (raw) {
+							var parsed = JSON.parse(raw);
+							if (Array.isArray(parsed)) {
+								var valid = parsed.filter(isLocalNote);
+								if (valid.length > 0) return valid;
+							}
+						}
+					} catch (error) {
+						/* localStorage may be unavailable in a sandboxed frame. */
+					}
+					return [seedNote()];
+				}
+
+				function saveLocalNotes(notes) {
+					try {
+						window.localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+					} catch (error) {
+						/* Offline draft persistence is best-effort. */
+					}
+				}
+
+				function localSearch(notes, query) {
+					var trimmed = String(query || "").trim();
+					var terms = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+					var scored = [];
+					for (var noteIndex = 0; noteIndex < notes.length; noteIndex += 1) {
+						var note = notes[noteIndex];
+						var score = 0;
+						var matched = true;
+						var titleText = String(note.title || "").toLowerCase();
+						var contentText = String(note.content || "").toLowerCase();
+						var tagsText = Array.isArray(note.tags) ? note.tags.join(" ").toLowerCase() : "";
+						for (var termIndex = 0; termIndex < terms.length; termIndex += 1) {
+							var term = terms[termIndex];
+							var hit = false;
+							if (titleText.indexOf(term) !== -1) {
+								score += 5;
+								hit = true;
+							}
+							if (tagsText.indexOf(term) !== -1) {
+								score += 3;
+								hit = true;
+							}
+							if (contentText.indexOf(term) !== -1) {
+								score += 1;
+								hit = true;
+							}
+							if (!hit) {
+								matched = false;
+								break;
+							}
+						}
+						if (matched) scored.push({ note: note, score: score });
+					}
+					scored.sort(function (left, right) {
+						if (right.score !== left.score) return right.score - left.score;
+						var leftTime = String(left.note.updatedAt || "");
+						var rightTime = String(right.note.updatedAt || "");
+						if (leftTime < rightTime) return 1;
+						if (leftTime > rightTime) return -1;
+						return String(left.note.id).localeCompare(String(right.note.id));
+					});
+					return scored.map(function (entry) {
+						return entry.note;
+					});
+				}
+
+				function unwrapHostResult(result) {
+					if (!result) return null;
+					if (result.details && typeof result.details === "object") return result.details;
+					if (Array.isArray(result.content)) {
+						for (var index = 0; index < result.content.length; index += 1) {
+							var block = result.content[index];
+							if (block && block.type === "text" && typeof block.text === "string") {
+								try {
+									var parsed = JSON.parse(block.text);
+									if (parsed && typeof parsed === "object") return parsed;
+								} catch (error) {
+									/* Try the next content block. */
+								}
+							}
+						}
+					}
+					if (typeof result === "object") return result;
+					return null;
+				}
+
+				function getBridge() {
+					if (window.__zetaPage && typeof window.__zetaPage.callTool === "function") {
+						return window.__zetaPage;
+					}
+					return null;
+				}
+
+				function renderNoteList() {
+					listEl.replaceChildren();
+					if (state.notes.length === 0) {
+						var emptyEl = document.createElement("li");
+						emptyEl.className = "empty";
+						emptyEl.textContent = "No notes found.";
+						listEl.appendChild(emptyEl);
+						return;
+					}
+					for (var index = 0; index < state.notes.length; index += 1) {
+						var note = state.notes[index];
+						var itemEl = document.createElement("li");
+						var buttonEl = document.createElement("button");
+						buttonEl.type = "button";
+						buttonEl.className = "note-item" + (note.id === state.selectedId ? " selected" : "");
+						var titleEl = document.createElement("span");
+						titleEl.className = "note-item-title";
+						titleEl.textContent = String(note.title || "Untitled");
+						var metaEl = document.createElement("span");
+						metaEl.className = "note-item-meta";
+						metaEl.textContent = String(note.summary || note.updatedAt || "");
+						buttonEl.appendChild(titleEl);
+						buttonEl.appendChild(metaEl);
+						(function (noteId) {
+							buttonEl.addEventListener("click", function () {
+								selectNote(noteId);
+							});
+						})(note.id);
+						itemEl.appendChild(buttonEl);
+						listEl.appendChild(itemEl);
+					}
+				}
+
+				function selectNote(id) {
+					var found = null;
+					for (var index = 0; index < state.notes.length; index += 1) {
+						if (state.notes[index].id === id) {
+							found = state.notes[index];
+							break;
+						}
+					}
+					if (!found) return;
+					state.selectedId = found.id;
+					titleInput.value = String(found.title || "");
+					tagsInput.value = Array.isArray(found.tags) ? found.tags.join(", ") : "";
+					contentInput.value = String(found.content || "");
+					updatePreview();
+					renderNoteList();
+					setStatus("Editing " + found.id, "info");
+				}
+
+				function loadLocalView(query) {
+					state.notes = localSearch(loadLocalNotes(), query);
+					state.query = query;
+					renderNoteList();
+					setStatus("Offline local workspace (Host bridge not detected).", "info");
+				}
+
+				function refreshNotes() {
+					var query = searchInput.value || "";
+					var api = state.bridge || getBridge();
+					if (api && typeof api.callTool === "function") {
+						state.bridge = api;
+						setStatus("Loading notes…", "info");
+						api
+							.callTool("notes_search", { query: query, limit: 100 })
+							.then(function (result) {
+								var details = unwrapHostResult(result);
+								var notes = details && Array.isArray(details.notes) ? details.notes : [];
+								state.notes = notes;
+								state.query = query;
+								renderNoteList();
+								if (state.selectedId && notes.some(function (note) { return note.id === state.selectedId; })) {
+									selectNote(state.selectedId);
+								} else if (notes.length > 0) {
+									selectNote(notes[0].id);
+								}
+								var total = details && typeof details.total === "number" ? details.total : notes.length;
+								setStatus(total + " note(s) from host storage.", "info");
+							})
+							.catch(function (error) {
+								setStatus(
+									"Host search failed: " + (error && error.message ? error.message : String(error)) + ". Showing local draft notes.",
+									"warning"
+								);
+								loadLocalView(query);
+							});
+						return;
+					}
+					loadLocalView(query);
+				}
+
+				function parseTags(raw) {
+					var parts = String(raw || "").split(",");
+					var tags = [];
+					for (var index = 0; index < parts.length; index += 1) {
+						var tag = parts[index].trim();
+						if (tag === "") continue;
+						if (tags.indexOf(tag) === -1) tags.push(tag);
+					}
+					return tags;
+				}
+
+				function validateEditor() {
+					var title = titleInput.value.trim();
+					var content = contentInput.value;
+					var tags = parseTags(tagsInput.value);
+					var errors = [];
+					if (title.length === 0) errors.push("Title is required.");
+					if (title.length > LIMITS.title) errors.push("Title must be at most " + LIMITS.title + " characters.");
+					if (utf8Length(content) > LIMITS.contentBytes) {
+						errors.push("Content exceeds " + LIMITS.contentBytes + " bytes.");
+					}
+					if (tags.length > LIMITS.tags) errors.push("Use at most " + LIMITS.tags + " tags.");
+					for (var index = 0; index < tags.length; index += 1) {
+						if (tags[index].length > LIMITS.tag) {
+							errors.push("Each tag must be at most " + LIMITS.tag + " characters.");
+							break;
+						}
+					}
+					return { title: title, content: content, tags: tags, errors: errors };
+				}
+
+				function saveCurrentNote() {
+					var draft = validateEditor();
+					if (draft.errors.length > 0) {
+						setStatus(draft.errors.join(" "), "error");
+						hostNotify("warning", draft.errors.join(" "));
+						return;
+					}
+					var api = state.bridge || getBridge();
+					if (api && typeof api.callTool === "function") {
+						state.bridge = api;
+						var args = { title: draft.title, content: draft.content, tags: draft.tags };
+						if (state.selectedId) args.id = state.selectedId;
+						setStatus("Saving to host storage…", "info");
+						api
+							.callTool("notes_create", args)
+							.then(function (result) {
+								var details = unwrapHostResult(result);
+								var savedNote = details && details.note ? details.note : null;
+								if (savedNote && typeof savedNote.id === "string") state.selectedId = savedNote.id;
+								setStatus(details && details.created === false ? "Updated note." : "Created note.", "ok");
+								hostNotify("info", "Note saved.");
+								refreshNotes();
+							})
+							.catch(function (error) {
+								setStatus(
+									"Save failed: " + (error && error.message ? error.message : String(error)),
+									"error"
+								);
+								hostNotify("error", "Note save failed.");
+							});
+						return;
+					}
+					var notes = loadLocalNotes();
+					var now = new Date().toISOString();
+					var existingIndex = -1;
+					if (state.selectedId) {
+						for (var index = 0; index < notes.length; index += 1) {
+							if (notes[index].id === state.selectedId) {
+								existingIndex = index;
+								break;
+							}
+						}
+					}
+					var id =
+						state.selectedId ||
+						"note-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 0xffff).toString(16);
+					var record = {
+						schemaVersion: 1,
+						id: id,
+						title: draft.title,
+						content: draft.content,
+						tags: draft.tags,
+						summary: summarize(draft.content),
+						createdAt: existingIndex >= 0 ? notes[existingIndex].createdAt : now,
+						updatedAt: now
+					};
+					if (existingIndex >= 0) notes[existingIndex] = record;
+					else notes.unshift(record);
+					saveLocalNotes(notes);
+					state.selectedId = id;
+					setStatus("Saved locally (offline mode).", "ok");
+					refreshNotes();
+				}
+
+				function startNewNote() {
+					state.selectedId = null;
+					titleInput.value = "";
+					tagsInput.value = "";
+					contentInput.value = "";
+					updatePreview();
+					renderNoteList();
+					setStatus("New note", "info");
+					titleInput.focus();
+				}
+
+				saveButton.addEventListener("click", saveCurrentNote);
+				newButton.addEventListener("click", startNewNote);
+				refreshButton.addEventListener("click", refreshNotes);
+				contentInput.addEventListener("input", updatePreview);
+
+				var searchTimer = null;
+				searchInput.addEventListener("input", function () {
+					if (searchTimer !== null) window.clearTimeout(searchTimer);
+					searchTimer = window.setTimeout(function () {
+						searchTimer = null;
+						refreshNotes();
+					}, 200);
+				});
+
+				var bridgeAttempts = 0;
+				function pollBridge() {
+					var api = getBridge();
+					if (api) {
+						state.bridge = api;
+						try {
+							if (typeof api.ready === "function") api.ready();
+						} catch (error) {
+							/* ready() is optional. */
+						}
+						refreshNotes();
+						return;
+					}
+					bridgeAttempts += 1;
+					if (bridgeAttempts < 30) window.setTimeout(pollBridge, 100);
+				}
+
+				loadLocalView("");
+				if (state.notes.length > 0) selectNote(state.notes[0].id);
+				pollBridge();
+			})();
+		</script>
+	</body>
+</html>

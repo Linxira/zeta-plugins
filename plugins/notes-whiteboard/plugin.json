@@ -1,0 +1,23 @@
+{
+	"id": "notes-whiteboard",
+	"name": "Notes & Whiteboard",
+	"description": "Markdown notes and Excalidraw-compatible offline whiteboards stored in the host-managed plugin storage root.",
+	"category": "productivity",
+	"official": true,
+	"ui": {
+		"panels": [
+			{
+				"id": "notes",
+				"title": "Notes",
+				"kind": "html",
+				"entry": "pages/notes.html"
+			},
+			{
+				"id": "whiteboard",
+				"title": "Whiteboard",
+				"kind": "html",
+				"entry": "pages/whiteboard.html"
+			}
+		]
+	}
+}

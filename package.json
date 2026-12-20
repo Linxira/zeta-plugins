@@ -6,5 +6,10 @@
   "license": "MIT",
   "workspaces": [
     "plugins/*"
-  ]
+  ],
+  "scripts": {
+    "check": "bun scripts/check-plugins.ts",
+    "test": "bun test plugins",
+    "package": "bun scripts/package-plugins.ts"
+  }
 }

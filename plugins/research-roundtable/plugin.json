@@ -1,0 +1,7 @@
+{
+	"id": "research-roundtable",
+	"name": "Research Roundtable",
+	"description": "Bounded multi-participant research roundtables: discussion, critique, synthesis, citations, budgets, cancellation, and optional note/memory handoff.",
+	"category": "research",
+	"official": true
+}

@@ -1,0 +1,18 @@
+{
+	"tool.label": "Research roundtable",
+	"tool.description": "Run a bounded multi-participant research roundtable (discussion, critique, synthesis) through the host model adapter. Returns the transcript, cited evidence, usage, and a final report.",
+	"command.description": "Run a bounded research roundtable (discussion, critique, synthesis)",
+	"command.usage": "Usage: /roundtable <topic> [--rounds N] [--max-turns N] [--max-tokens N] [--max-cost USD] [--timeout-ms N] [--note TEXT] [--objective TEXT] [--model A,B] [--memory-query TEXT] [--save-memory]",
+	"command.emptyTopic": "Provide a research topic: /roundtable <topic>",
+	"command.invalidArgs": "Invalid roundtable arguments",
+	"command.memorySaved": "Roundtable summary saved to memory.",
+	"command.memorySaveFailed": "Could not save roundtable summary to memory",
+	"command.memoryUnavailable": "Memory save requested, but this host has no writable memory runtime.",
+	"error.topicRequired": "A non-empty research topic is required.",
+	"error.adapterUnavailable": "Host model adapter is unavailable: this session does not support side turns (runEphemeralTurn), so no model calls were made.",
+	"error.runFailed": "Research roundtable failed",
+	"report.title": "Research roundtable",
+	"report.status": "Status",
+	"report.degraded": "Degraded mode",
+	"report.sources": "Sources cited"
+}

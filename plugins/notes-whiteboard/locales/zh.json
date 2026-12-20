@@ -1,0 +1,12 @@
+{
+	"command.help": "笔记与白板\n存储位置：{root}\n笔记数：{count}\n用法：/notes-whiteboard [list [limit] | search <terms> | pages]\n页面：{notes} | {whiteboard}",
+	"command.pages": "笔记页面：{notes}\n白板页面：{whiteboard}",
+	"command.list.empty": "还没有笔记。",
+	"command.list.header": "{count} 条笔记",
+	"command.row": "• {title}（{id}）— {summary}",
+	"command.row.no_summary": "（无摘要）",
+	"command.search.usage": "用法：/notes-search <关键词>",
+	"command.search.none": "没有匹配“{query}”的笔记。",
+	"command.search.header": "{count} 条笔记匹配“{query}”",
+	"command.error": "笔记与白板错误：{message}"
+}

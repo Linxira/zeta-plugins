@@ -1,0 +1,24 @@
+{
+	"id": "companion",
+	"name": "Companion",
+	"description": "Unified companion state for LEVEL 2D (Live2D-style), LEVEL 3D (VRM-style), and desktop-pet modes. Declares whitelisted expressions, motions, and actions; exposes user-provided asset slots; renders no external assets and downloads nothing.",
+	"category": "companion",
+	"official": true,
+	"ui": {
+		"panels": [
+			{
+				"id": "status",
+				"title": "Companion",
+				"kind": "list",
+				"source": { "tool": "companion_state", "args": { "view": "status" } },
+				"columns": ["field", "value"]
+			},
+			{
+				"id": "stage",
+				"title": "Companion Preview",
+				"kind": "html",
+				"entry": "pages/companion.html"
+			}
+		]
+	}
+}

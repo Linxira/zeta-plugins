@@ -1,0 +1,20 @@
+{
+	"command.status": "语音：{state} | 适配器：{adapter} | 已授权：{granted} | 未授权：{missing} | 角色：{roles}",
+	"command.cancelled": "语音会话已取消。",
+	"command.idle": "语音会话已处于空闲状态。",
+	"command.barge_in": "已打断：当前为{state}。",
+	"command.barge_in_unavailable": "当前状态为{state}，无法打断。",
+	"command.unknown": "未知的 voice-realtime 操作 \"{action}\"。可用：status、cancel、barge-in。",
+	"state.idle": "空闲",
+	"state.listening": "聆听中",
+	"state.thinking": "思考中",
+	"state.speaking": "说话中",
+	"permission.microphone": "麦克风",
+	"permission.audio-device": "音频设备",
+	"permission.external-send": "外部发送",
+	"permission.none": "无",
+	"adapter.configured": "已配置",
+	"adapter.missing": "不可用",
+	"role.external": "外部",
+	"role.unavailable": "不可用"
+}
