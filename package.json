@@ -1,0 +1,10 @@
+{
+  "name": "zeta-plugins",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Official Zeta plugins monorepo",
+  "license": "MIT",
+  "workspaces": [
+    "plugins/*"
+  ]
+}

@@ -1,0 +1,35 @@
+# Zeta Official Plugins
+
+Public monorepo for official Zeta plugins. The Zeta runtime, plugin loader, plugin lockfile and marketplace live in [`Linxira-OS/linxira-zeta`](https://github.com/Linxira-OS/linxira-zeta); this repository owns only official plugin implementations, tests, packaging and release artifacts.
+
+## Distribution
+
+- **Primary:** GitHub Releases (per-plugin zip artifacts, `catalog.json`, `SHA256SUMS`). The release workflow never publishes to npm.
+- **Deferred:** npm publishing (disabled for now to avoid per-package registry approval). The manifests stay npm-compatible so it can be enabled later without restructuring.
+- The Zeta repository references this repository through a pinned official-plugin catalog/pointer; it does not import plugin source at build time. Local development uses `zetacode plugin link <path>/plugins/<id>`.
+
+## Plugins
+
+| Folder | Scope |
+|---|---|
+| `plugins/voice-realtime` | Realtime/voice-first TTS/STT/audio conversation, built on Zeta speech/model roles. |
+| `plugins/memory-layered` | Layered memory (L1 session summary, L2 core, L3 diary, L4 knowledge) plus local RAG/vector indexing, aligned with Zeta memory scopes. |
+| `plugins/research-roundtable` | Multi-model research/debate/synthesis flows and search/tool orchestration. |
+| `plugins/companion` | Unified companion plugin with LEVEL 2D (Live2D) and LEVEL 3D (VRM) modes, pet mode, motion/expression rendering, and main-model-controlled action APIs. Rendering/assets stay outside Zeta core. |
+| `plugins/vision-multimodal` | Vision fallback and multimodal input/image handling via Zeta SDK/tool contracts. |
+| `plugins/notes-whiteboard` | Notes and Excalidraw-compatible whiteboard page/plugin. |
+| `plugins/bilibili-live` | Bilibili live danmaku/member/gift event connector with explicit Host grants; no model-owned credentials. |
+| `plugins/stream-persona` | Livestream persona/director combining voice, companion, memory and live-chat plugins; user/Host controls stream keys, monetization and platform compliance. |
+
+Each plugin is an independent package under `plugins/<id>/` with its own `package.json` (`zeta` manifest), extension entry, tests and README. Do not copy external project code or assets here; reference projects are behavioral references only unless their license and attribution are explicitly reviewed.
+
+## Repository rules
+
+- One owner per `plugins/<id>/` folder; do not edit another plugin's folder or root packaging files from a plugin slice.
+- No secrets, API keys, cookies, stream keys or user data in the repository or tests.
+- Keep plugin actions permission-narrow: plugins may not grant credentials, widen approvals, or perform external sends without an explicit Host grant.
+- All tests must run without network access and use fixtures/mocks.
+
+## License
+
+MIT (same license family as Zeta packages). Third-party reference projects are not vendored into this repository.
