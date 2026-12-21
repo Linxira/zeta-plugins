@@ -121,9 +121,9 @@ describe("manifest and locale files", () => {
 
 	test("package.json declares the official plugin manifest", () => {
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-research-roundtable");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
-		expect(pkg.zeta.version).toBe("0.1.0");
+		expect(pkg.zeta.version).toBe("1.0.0");
 		expect(pkg.zeta.extensions).toEqual(["./index.ts"]);
 		expect(pkg.zeta.locales).toEqual({ en: "locales/en.json", zh: "locales/zh.json" });
 		for (const entry of pkg.zeta.extensions) {

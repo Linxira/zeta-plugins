@@ -1,0 +1,18 @@
+{
+  "name": "@linxiraos/zeta-page-server",
+  "version": "0.0.1",
+  "description": "Loopback host page server for plugin HTML panels, with token auth and an in-process port broker.",
+  "type": "module",
+  "license": "MIT",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "zeta-page-server": "./src/cli.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "start": "bun src/cli.ts"
+  }
+}

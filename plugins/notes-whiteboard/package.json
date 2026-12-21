@@ -1,11 +1,11 @@
 {
 	"name": "@linxiraos/zeta-plugin-notes-whiteboard",
-	"version": "0.1.0",
+	"version": "0.0.1",
 	"description": "Offline Markdown notes and Excalidraw-compatible whiteboard workspace for Zeta, with host-storage tools, local pages, and strict path/size/schema validation.",
 	"type": "module",
 	"license": "MIT",
 	"zeta": {
-		"version": "0.1.0",
+		"version": "1.0.0",
 		"extensions": ["./index.ts"],
 		"locales": {
 			"en": "locales/en.json",

@@ -357,6 +357,8 @@ describe("speaking", () => {
 		expect(result.chunks).toBe(1);
 		expect(result.bytes).toBe(4);
 		expect(result.state.state).toBe("idle");
+		expect(result.timeline).toMatchObject({ text: "hello voice", startMs: 0, durationMs: 550 });
+		expect(result.timeline.visemes).toHaveLength(10);
 		expect(calls.synthesize).toHaveLength(1);
 		const call = calls.synthesize[0]!;
 		expect(call.plan).toMatchObject({
@@ -383,6 +385,36 @@ describe("speaking", () => {
 			sequence: 0,
 			final: false,
 		});
+	});
+
+	test("includes a supplied RuntimeEnv.timeline and falls back to text estimation", async () => {
+		const { adapter } = createMockAdapter();
+		const { runtime } = createRuntime({ adapter, grants: ["microphone", "audio-device"] });
+
+		await enterThinking(runtime);
+		const supplied = await runtime.speak("hello", {
+			timeline: { startMs: 100, durationMs: 1200, visemes: [{ atMs: 5000, viseme: "aa" }] },
+		});
+		expect(supplied.ok).toBe(true);
+		if (!supplied.ok) throw new Error(supplied.error.message);
+		expect(supplied.timeline).toMatchObject({
+			text: "hello",
+			startMs: 100,
+			durationMs: 1200,
+			visemes: [{ atMs: 1300, viseme: "aa" }],
+		});
+
+		await enterThinking(runtime);
+		const malformed = await runtime.speak("hello world", { timeline: "not a timeline" });
+		expect(malformed.ok).toBe(true);
+		if (!malformed.ok) throw new Error(malformed.error.message);
+		expect(malformed.timeline).toMatchObject({ text: "hello world", startMs: 0, durationMs: 550 });
+
+		await enterThinking(runtime);
+		const fast = await runtime.speak("hello world", { speed: 2 });
+		expect(fast.ok).toBe(true);
+		if (!fast.ok) throw new Error(fast.error.message);
+		expect(fast.timeline.durationMs).toBe(300);
 	});
 
 	test("denies speaking without audio-device or external-send grants", async () => {

@@ -1,7 +1,7 @@
 {
   "name": "@linxiraos/zeta-plugin-memory-layered",
-  "version": "0.1.0",
-  "description": "Layered memory for Zeta: L1 session summaries, L2 core facts, L3 diary, L4 knowledge with explicit scopes, promotion/review gates, search, pruning, and bounded export/import.",
+  "version": "0.0.1",
+  "description": "Layered memory for Zeta: L1 session summaries, L2 core facts, L3 diary, L4 knowledge with explicit scopes, promotion/review gates, extraction, citation-bearing recall packing, pruning, bounded export/import, and optional persistence.",
   "type": "module",
   "license": "MIT",
   "zeta": {

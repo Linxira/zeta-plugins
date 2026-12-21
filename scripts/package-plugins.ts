@@ -124,7 +124,7 @@ const marketplace = {
 	metadata: {
 		description:
 			"Official Zeta plugins: voice, memory, research, companion 2D/3D, vision, notes, live connectors and livestream persona",
-		version: rootPackage.version ?? "0.1.0",
+		version: rootPackage.version ?? "0.0.1",
 		pluginRoot: "./plugins",
 	},
 	plugins: records.map(record => ({

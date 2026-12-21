@@ -23,6 +23,7 @@ import companionPlugin, {
 	MOTIONS,
 	PET_PRESENTATION,
 	PET_STATES,
+	PERFORMANCE_TOOL,
 	PET_TEXT_MAX,
 	PLUGIN_ID,
 	PLUGIN_VERSION,
@@ -118,6 +119,7 @@ function makeHost() {
 				String: stringType,
 				Number: numberType,
 				Optional: (inner: unknown) => inner,
+				Any: (options?: Record<string, unknown>) => ({ ...options }),
 			},
 		},
 		registerTool: (tool: FakeTool) => {
@@ -187,7 +189,7 @@ describe("companion manifest and package", () => {
 
 	test("package.json declares the official plugin package contract", () => {
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-companion");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
 		expect(pkg.zeta?.version).toBe("1.0.0");
 		expect(pkg.zeta?.extensions).toEqual(["./index.ts"]);
@@ -205,14 +207,24 @@ describe("companion manifest and package", () => {
 		expect(plugin.category).toBe("companion");
 		expect(plugin.official).toBe(true);
 		const panels = plugin.ui?.panels ?? [];
-		expect(panels.map(panel => panel.id)).toEqual(["status", "stage"]);
-		const list = panels.find(panel => panel.kind === "list");
+		const list = panels.find(panel => panel.id === "status");
+		expect(list?.kind).toBe("list");
 		expect(list?.source?.tool).toBe(STATE_TOOL);
 		expect(list?.source?.args).toEqual({ view: "status" });
 		expect(list?.columns).toEqual(["field", "value"]);
-		const html = panels.find(panel => panel.kind === "html");
-		expect(html?.entry).toBe(COMPANION_PAGE);
-		expect(fs.existsSync(path.join(ROOT, COMPANION_PAGE))).toBe(true);
+		const stage = panels.find(panel => panel.id === "stage");
+		expect(stage?.kind).toBe("html");
+		expect(stage?.entry).toBe("pages/stage.html");
+		const control = panels.find(panel => panel.id === "control");
+		expect(control?.kind).toBe("html");
+		expect(control?.entry).toBe("pages/control.html");
+		const preview = panels.find(panel => panel.id === "preview");
+		expect(preview?.kind).toBe("html");
+		expect(preview?.entry).toBe(COMPANION_PAGE);
+		for (const panel of panels) {
+			if (panel.kind !== "html" || !panel.entry) continue;
+			expect(fs.existsSync(path.join(ROOT, panel.entry)), panel.entry).toBe(true);
+		}
 	});
 
 	test("README documents the modes, pet interface, whitelist, and asset slots", () => {
@@ -822,13 +834,20 @@ describe("companion mode selection and store", () => {
 // ---------------------------------------------------------------------------
 
 describe("companion tools and command", () => {
-	test("factory registers four tools with correct approvals and one command", () => {
+	test("factory registers five tools with correct approvals and one command", () => {
 		const { tools, commands } = makeHost();
-		expect([...tools.keys()]).toEqual([STATE_TOOL, MODE_TOOL, ACTION_TOOL, ASSETS_TOOL]);
+		expect([...tools.keys()]).toEqual([
+			STATE_TOOL,
+			MODE_TOOL,
+			ACTION_TOOL,
+			ASSETS_TOOL,
+			PERFORMANCE_TOOL,
+		]);
 		expect(tools.get(STATE_TOOL)?.approval).toBe("read");
 		expect(tools.get(ASSETS_TOOL)?.approval).toBe("read");
 		expect(tools.get(MODE_TOOL)?.approval).toBe("write");
 		expect(tools.get(ACTION_TOOL)?.approval).toBe("write");
+		expect(tools.get(PERFORMANCE_TOOL)?.approval).toBe("write");
 		expect([...commands.keys()]).toEqual([COMMAND]);
 		for (const tool of tools.values()) {
 			expect(tool.description.length).toBeGreaterThan(10);

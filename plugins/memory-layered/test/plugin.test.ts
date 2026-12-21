@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import memoryLayeredPlugin, { PLUGIN_COMMAND, PLUGIN_TOOLS } from "../index.ts";
+import memoryLayeredPlugin, {
+	PLUGIN_COMMAND,
+	PLUGIN_TOOLS,
+	createMemoryLayeredPlugin,
+} from "../index.ts";
+import { createMemoryStore } from "../src/store.ts";
+import { namespaceScope } from "../src/scopes.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 
@@ -124,7 +130,7 @@ describe("manifest, package and locale contract", () => {
 			zeta: { version: string; extensions: string[]; locales: Record<string, string> };
 		}>("package.json");
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-memory-layered");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
 		expect(pkg.zeta.version).toBe("1.0.0");
 		expect(pkg.zeta.extensions).toEqual(["./index.ts"]);
@@ -182,7 +188,7 @@ describe("manifest, package and locale contract", () => {
 });
 
 describe("extension registration and tool behaviour", () => {
-	test("registers the five tools with correct approval tiers and the slash command", () => {
+	test("registers the seven tools with correct approval tiers and the slash command", () => {
 		const { api, tools, commands } = fakeHost();
 		memoryLayeredPlugin(api);
 		expect([...tools.keys()].sort()).toEqual(
@@ -192,13 +198,17 @@ describe("extension registration and tool behaviour", () => {
 				PLUGIN_TOOLS.remember,
 				PLUGIN_TOOLS.review,
 				PLUGIN_TOOLS.promote,
+				PLUGIN_TOOLS.extract,
+				PLUGIN_TOOLS.recall,
 			].sort(),
 		);
 		expect(tools.get(PLUGIN_TOOLS.status)?.approval).toBe("read");
 		expect(tools.get(PLUGIN_TOOLS.search)?.approval).toBe("read");
 		expect(tools.get(PLUGIN_TOOLS.review)?.approval).toBe("read");
+		expect(tools.get(PLUGIN_TOOLS.recall)?.approval).toBe("read");
 		expect(tools.get(PLUGIN_TOOLS.remember)?.approval).toBe("write");
 		expect(tools.get(PLUGIN_TOOLS.promote)?.approval).toBe("write");
+		expect(tools.get(PLUGIN_TOOLS.extract)?.approval).toBe("write");
 		expect([...commands.keys()]).toEqual([PLUGIN_COMMAND]);
 	});
 
@@ -372,6 +382,215 @@ describe("extension registration and tool behaviour", () => {
 		expect((defaultStatus.access as { write: unknown }).write).toEqual({ kind: "namespace", key: "local" });
 	});
 
+	test("uses local-session for L1 writes, reads, review, status, search and commands", async () => {
+		const { api, tools, commands } = fakeHost();
+		memoryLayeredPlugin(api);
+		const localCtx = makeCtx({ namespace: "local-l1" });
+		const stored = await callTool(
+			tools,
+			PLUGIN_TOOLS.remember,
+			{ layer: "L1", content: "local only summary" },
+			localCtx,
+		);
+		expect(stored.ok).toBe(true);
+		expect((stored.record as { sessionId: string }).sessionId).toBe("local-session");
+		expect((await callTool(tools, PLUGIN_TOOLS.status, undefined, localCtx)).total).toBe(1);
+		expect((await callTool(tools, PLUGIN_TOOLS.search, { query: "summary" }, localCtx)).count).toBe(1);
+		expect((await callTool(tools, PLUGIN_TOOLS.review, {}, localCtx)).count).toBe(1);
+
+		const otherCtx = makeCtx({ namespace: "local-l1", sessionId: "other-session" });
+		expect((await callTool(tools, PLUGIN_TOOLS.status, undefined, otherCtx)).total).toBe(0);
+		expect((await callTool(tools, PLUGIN_TOOLS.search, { query: "summary" }, otherCtx)).count).toBe(0);
+		expect((await callTool(tools, PLUGIN_TOOLS.review, {}, otherCtx)).count).toBe(0);
+
+		await runCommand(commands, "remember L1 command local summary", localCtx);
+		expect(localCtx.notifications.at(-1)?.message).toBe(en["tool.remember.updated"]);
+		await runCommand(commands, "status", localCtx);
+		expect(localCtx.notifications.at(-1)?.message).toContain("Total 1");
+		await runCommand(commands, "search command local", localCtx);
+		expect(localCtx.notifications.at(-1)?.message).toContain("command local summary");
+		await runCommand(commands, "search command local", otherCtx);
+		expect(otherCtx.notifications.at(-1)?.message).toBe(en["command.search.empty"]);
+	});
+
+	test("extracts bounded core/diary entries and never touches persona", async () => {
+		const { api, tools } = fakeHost();
+		memoryLayeredPlugin(api);
+		const ctx = makeCtx({ scopes: groupScopes, sessionId: "sess-extract" });
+		const extraction = {
+			core: [
+				{
+					action: "upsert",
+					key: "pref.drink",
+					value: "User prefers matcha latte",
+					tags: ["pref"],
+					confidence: 0.8,
+				},
+				{
+					action: "upsert",
+					key: "pref.too.low",
+					value: "not confident",
+					confidence: 0.2,
+				},
+			],
+			diary: [
+				{
+					action: "add",
+					occurred_at: "2026-02-01T10:00:00.000Z",
+					summary: "User started a new role",
+					confidence: 0.7,
+				},
+				{
+					action: "add",
+					summary: "leaked api_key: fake-value-12345",
+					confidence: 0.7,
+				},
+			],
+		};
+		const applied = await callTool(tools, PLUGIN_TOOLS.extract, { extraction }, ctx);
+		expect(applied.ok).toBe(true);
+		expect((applied.applied as unknown[]).length).toBe(2);
+		expect((applied.skipped as Array<{ code: string }>).map(entry => entry.code)).toContain(
+			"low-confidence",
+		);
+		expect((applied.warnings as string[]).join(" ")).toContain("credential");
+		expect(applied.changed).toBe(true);
+
+		const coreSearch = await callTool(tools, PLUGIN_TOOLS.search, { query: "matcha", layers: ["L2"] }, ctx);
+		expect(coreSearch.count).toBe(1);
+		expect((coreSearch.hits as Array<{ record: { coreKey: string; source?: string } }>)[0]!.record.coreKey).toBe(
+			"pref.drink",
+		);
+		expect((coreSearch.hits as Array<{ record: { source?: string } }>)[0]!.record.source).toBe(
+			"memory-extraction",
+		);
+		const diarySearch = await callTool(tools, PLUGIN_TOOLS.search, { query: "new role", layers: ["L3"] }, ctx);
+		expect(diarySearch.count).toBe(1);
+		expect((diarySearch.hits as Array<{ record: { occurredAt: string } }>)[0]!.record.occurredAt).toBe(
+			"2026-02-01T10:00:00.000Z",
+		);
+
+		const fenced = `\`\`\`json\n${JSON.stringify({
+			core: [{ action: "upsert", key: "pref.tea", value: "Green tea only", confidence: 0.6 }],
+			diary: [],
+		})}\n\`\`\``;
+		const fromString = await callTool(tools, PLUGIN_TOOLS.extract, { extraction: fenced }, ctx);
+		expect(fromString.ok).toBe(true);
+
+		const deleted = await callTool(
+			tools,
+			PLUGIN_TOOLS.extract,
+			{ extraction: { core: [{ action: "delete", key: "pref.drink", confidence: 0.95 }], diary: [] } },
+			ctx,
+		);
+		expect(deleted.ok).toBe(true);
+		expect((deleted.applied as Array<{ status: string }>)[0]!.status).toBe("deleted");
+		expect((await callTool(tools, PLUGIN_TOOLS.search, { query: "matcha", layers: ["L2"] }, ctx)).count).toBe(0);
+
+		const failures = await callTool(
+			tools,
+			PLUGIN_TOOLS.extract,
+			{ extraction: { core: "nope" } },
+			ctx,
+		);
+		expect(failures).toMatchObject({ ok: false, reason: "invalid-extraction" });
+		expect((failures.errors as Array<{ code: string }>)[0]!.code).toBe("malformed-core");
+	});
+
+	test("extract uses a host side-turn when text is supplied", async () => {
+		const { api, tools } = fakeHost();
+		memoryLayeredPlugin(api);
+		const ctx = makeCtx({ scopes: groupScopes, sessionId: "sess-turn" });
+		const prompts: string[] = [];
+		Object.assign(ctx, {
+			runEphemeralTurn: async (options: { promptText: string }) => {
+				prompts.push(options.promptText);
+				return {
+					replyText: JSON.stringify({
+						core: [{ action: "upsert", key: "pref.editor", value: "User prefers Vim", confidence: 0.9 }],
+						diary: [],
+					}),
+				};
+			},
+		});
+		const result = await callTool(
+			tools,
+			PLUGIN_TOOLS.extract,
+			{ text: "User: I use Vim every day.", context: "profile interview" },
+			ctx,
+		);
+		expect(result.ok).toBe(true);
+		expect(prompts).toHaveLength(1);
+		expect(prompts[0]).toContain("I use Vim every day.");
+		expect(prompts[0]).toContain("profile interview");
+		expect(result.applied).toHaveLength(1);
+
+		const noTurn = makeCtx({ scopes: groupScopes, sessionId: "sess-turn" });
+		expect(await callTool(tools, PLUGIN_TOOLS.extract, { text: "some text" }, noTurn)).toMatchObject({
+			ok: false,
+			reason: "extraction-unavailable",
+		});
+		expect(await callTool(tools, PLUGIN_TOOLS.extract, {}, noTurn)).toMatchObject({
+			ok: false,
+			reason: "invalid-request",
+		});
+	});
+
+	test("recalls cited context in L1-L4 order with L1 scoped to the local session", async () => {
+		const { api, tools } = fakeHost();
+		memoryLayeredPlugin(api);
+		const ctx = makeCtx({ namespace: "recall-local" });
+		await callTool(tools, PLUGIN_TOOLS.remember, { layer: "L1", content: "local session roadmap" }, ctx);
+		await callTool(
+			tools,
+			PLUGIN_TOOLS.remember,
+			{ layer: "L2", content: "User prefers dark mode", importance: 0.9 },
+			ctx,
+		);
+		await callTool(tools, PLUGIN_TOOLS.remember, { layer: "L3", content: "Roadmap review on Friday" }, ctx);
+		await callTool(tools, PLUGIN_TOOLS.remember, { layer: "L4", content: "Dark mode reference doc" }, ctx);
+		const recalled = await callTool(
+			tools,
+			PLUGIN_TOOLS.recall,
+			{ query: "roadmap dark mode", maxTokens: 300 },
+			ctx,
+		);
+		expect(recalled.ok).toBe(true);
+		const context = String(recalled.context);
+		expect(context).toContain("[mem_");
+		expect(context.indexOf("[mem_")).toBeGreaterThanOrEqual(0);
+		const sections = recalled.sections as Array<{ layer: string }>;
+		expect(sections.map(section => section.layer)).toEqual(["L1", "L2", "L3", "L4"]);
+		const usage = recalled.usage as { maxTokens: number; usedTokens: number; includedCount: number };
+		expect(usage.maxTokens).toBe(300);
+		expect(usage.usedTokens).toBeLessThanOrEqual(300);
+		expect(usage.includedCount).toBeGreaterThan(0);
+
+		const onlyCore = await callTool(
+			tools,
+			PLUGIN_TOOLS.recall,
+			{ query: "", layers: ["L2"], maxTokens: 100 },
+			ctx,
+		);
+		expect((onlyCore.sections as Array<{ layer: string }>).map(section => section.layer)).toEqual(["L2"]);
+
+		const capped = await callTool(tools, PLUGIN_TOOLS.recall, { query: "roadmap", maxTokens: 99_999 }, ctx);
+		expect((capped.usage as { maxTokens: number }).maxTokens).toBe(4000);
+		expect(await callTool(tools, PLUGIN_TOOLS.recall, { query: "x", maxTokens: 0 }, ctx)).toMatchObject({
+			ok: false,
+			reason: "invalid-request",
+		});
+
+		const otherCtx = makeCtx({ namespace: "recall-local", sessionId: "other-session" });
+		const otherRecall = await callTool(
+			tools,
+			PLUGIN_TOOLS.recall,
+			{ query: "local session roadmap", layers: ["L1"] },
+			otherCtx,
+		);
+		expect(otherRecall.context).toBe("");
+	});
+
 	test("fails closed on malformed host scope bindings and invalid remember input", async () => {
 		const { api, tools } = fakeHost();
 		memoryLayeredPlugin(api);
@@ -496,5 +715,191 @@ describe("slash command behaviour", () => {
 		await runCommand(commands, "status", badCtx);
 		expect(badCtx.notifications.at(-1)?.type).toBe("error");
 		expect(badCtx.notifications.at(-1)?.message).toContain("Invalid host scope binding");
+	});
+});
+
+describe("plugin persistence lifecycle", () => {
+	test("hydrates once lazily through handle.ready and before operations", async () => {
+		const seed = createMemoryStore({ now: () => new Date("2026-01-01T00:00:00.000Z") });
+		seed.remember({
+			layer: "L2",
+			scope: namespaceScope("persist-local"),
+			content: "hydrated fact",
+		});
+		const saved = JSON.stringify(seed.exportData());
+		let loads = 0;
+		const adapter = {
+			load: () => {
+				loads += 1;
+				return saved;
+			},
+			save: () => undefined,
+		};
+		const { api, tools } = fakeHost();
+		const handle = createMemoryLayeredPlugin(api, { adapter });
+		expect(loads).toBe(0);
+		await handle.ready;
+		expect(loads).toBe(1);
+		await handle.ready;
+		expect(loads).toBe(1);
+		expect(handle.store.size).toBe(1);
+
+		const ctx = makeCtx({ namespace: "persist-local" });
+		const status = await callTool(tools, PLUGIN_TOOLS.status, undefined, ctx);
+		expect(status.ok).toBe(true);
+		expect(status.total).toBe(1);
+		expect(loads).toBe(1);
+		expect((await callTool(tools, PLUGIN_TOOLS.search, { query: "hydrated" }, ctx)).count).toBe(1);
+	});
+
+	test("persists after remember, extract, promote, deleteCore, import and prune", async () => {
+		let saved = "";
+		let saves = 0;
+		const adapter = {
+			load: () => (saved.length > 0 ? saved : undefined),
+			save: (serialized: string) => {
+				saved = serialized;
+				saves += 1;
+			},
+		};
+		const { api, tools, commands } = fakeHost();
+		createMemoryLayeredPlugin(api, {
+			adapter,
+			now: () => new Date("2026-02-01T00:00:00.000Z"),
+		});
+		const ctx = makeCtx({ scopes: groupScopes, sessionId: "persist-session" });
+		await callTool(tools, PLUGIN_TOOLS.remember, { layer: "L2", content: "persisted core" }, ctx);
+		expect(saves).toBe(1);
+		const extracted = await callTool(
+			tools,
+			PLUGIN_TOOLS.extract,
+			{
+				extraction: {
+					core: [
+						{ action: "upsert", key: "pref.persist", value: "persisted extraction", confidence: 0.8 },
+					],
+					diary: [],
+				},
+			},
+			ctx,
+		);
+		expect(extracted.ok).toBe(true);
+		expect(saves).toBe(2);
+		await callTool(
+			tools,
+			PLUGIN_TOOLS.promote,
+			{ fact: "User prefers persistence", reviewed: true, reviewer: "rev" },
+			ctx,
+		);
+		expect(saves).toBe(3);
+		const deleted = await callTool(
+			tools,
+			PLUGIN_TOOLS.extract,
+			{ extraction: { core: [{ action: "delete", key: "pref.persist", confidence: 0.95 }], diary: [] } },
+			ctx,
+		);
+		expect(deleted.ok).toBe(true);
+		expect(saves).toBe(4);
+
+		const localCtx = makeCtx({ namespace: "persist-command" });
+		const payload = {
+			format: "zeta-memory-layered",
+			version: 1,
+			exportedAt: "2026-02-01T00:00:00.000Z",
+			records: [
+				{
+					layer: "L4",
+					scope: namespaceScope("persist-command"),
+					content: "imported persist fact",
+					createdAt: "2026-02-01T00:00:00.000Z",
+				},
+			],
+		};
+		await runCommand(commands, `import ${JSON.stringify(payload)}`, localCtx);
+		expect(localCtx.notifications.at(-1)?.type).toBe("info");
+		expect(saves).toBe(5);
+		await runCommand(commands, "prune", localCtx);
+		expect(saves).toBe(6);
+		await runCommand(commands, "remember L4 command persisted", localCtx);
+		expect(saves).toBe(7);
+		expect(saved).toContain("command persisted");
+		expect(saved).toContain("imported persist fact");
+		expect(saved).toContain("persisted core");
+
+		const restored = createMemoryStore({ now: () => new Date("2026-02-01T00:00:00.000Z") });
+		const summary = restored.importData(saved);
+		expect(summary.imported).toBeGreaterThanOrEqual(3);
+	});
+
+	test("treats hydration and persistence failures as warnings without data loss", async () => {
+		const failingLoad = {
+			load: () => {
+				throw new Error("load boom");
+			},
+			save: () => undefined,
+		};
+		const firstHost = fakeHost();
+		const firstHandle = createMemoryLayeredPlugin(firstHost.api, { adapter: failingLoad });
+		const ctx = makeCtx({ namespace: "persist-failure" });
+		const status = await callTool(firstHost.tools, PLUGIN_TOOLS.status, undefined, ctx);
+		expect(status.ok).toBe(true);
+		expect((status.warnings as string[]).join(" ")).toContain("hydration failed");
+		const remembered = await callTool(
+			firstHost.tools,
+			PLUGIN_TOOLS.remember,
+			{ layer: "L2", content: "survives save failure" },
+			ctx,
+		);
+		expect(remembered.ok).toBe(true);
+		expect(firstHandle.store.size).toBe(1);
+
+		const failingSave = {
+			load: () => undefined,
+			save: () => {
+				throw new Error("disk full");
+			},
+		};
+		const secondHost = fakeHost();
+		const secondHandle = createMemoryLayeredPlugin(secondHost.api, { adapter: failingSave });
+		const secondCtx = makeCtx({ namespace: "persist-failure" });
+		const savedWithFailure = await callTool(
+			secondHost.tools,
+			PLUGIN_TOOLS.remember,
+			{ layer: "L2", content: "still in memory" },
+			secondCtx,
+		);
+		expect(savedWithFailure.ok).toBe(true);
+		expect((savedWithFailure.warnings as string[]).join(" ")).toContain("persistence failed");
+		expect(secondHandle.store.size).toBe(1);
+		expect(
+			(await callTool(secondHost.tools, PLUGIN_TOOLS.search, { query: "still in memory" }, secondCtx)).count,
+		).toBe(1);
+	});
+
+	test("honours injected store, maxRecords and now options", async () => {
+		const customStore = createMemoryStore({ now: () => new Date("2026-03-01T00:00:00.000Z") });
+		const { api, tools } = fakeHost();
+		const handle = createMemoryLayeredPlugin(api, { store: customStore });
+		expect(handle.store).toBe(customStore);
+		const ctx = makeCtx({ namespace: "options-local" });
+		await callTool(tools, PLUGIN_TOOLS.remember, { layer: "L1", content: "option summary" }, ctx);
+		const summary = customStore.list({
+			audience: "local",
+			scopes: [namespaceScope("options-local")],
+			sessionId: "local-session",
+			layers: ["L1"],
+		});
+		expect(summary).toHaveLength(1);
+		expect(summary[0]!.createdAt).toBe("2026-03-01T00:00:00.000Z");
+
+		const cappedHost = fakeHost();
+		createMemoryLayeredPlugin(cappedHost.api, { maxRecords: 1, now: () => new Date("2026-01-01T00:00:00.000Z") });
+		const cappedCtx = makeCtx({ namespace: "capped-local" });
+		expect(
+			(await callTool(cappedHost.tools, PLUGIN_TOOLS.remember, { layer: "L4", content: "one" }, cappedCtx)).ok,
+		).toBe(true);
+		expect(
+			await callTool(cappedHost.tools, PLUGIN_TOOLS.remember, { layer: "L4", content: "two" }, cappedCtx),
+		).toMatchObject({ ok: false, reason: "store-full" });
 	});
 });

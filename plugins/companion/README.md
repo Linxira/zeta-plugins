@@ -13,6 +13,7 @@ Rendering and model assets stay outside Zeta core. This plugin never downloads, 
 | `companion_state` | `read` | Snapshot of mode, unified state, 2D/3D/pet projections, `pet-interface` `state.json` shape, whitelists, action list, and asset slots. `view: "status"` returns declarative list rows. `level: "2d" \| "3d" \| "pet"` previews another projection without changing the stored mode. |
 | `companion_mode` | `write` | Select `2d`, `3d`, or `pet`. Rejects unknown modes and forbidden fields. |
 | `companion_action` | `write` | Apply one declared action from the whitelist (see below). Rejects unknown or forbidden actions/fields with structured details (`ok: false`, `code`, `message`). |
+| `companion_performance` | `write` | Drive the deterministic `PerformanceDirector`: `frame`, `speak`, `stop`, `emotion`, `gaze`, `gesture`, or `reset`. Returns `{ ok, action, frame, live2d, vrm, state }`; `profile` selects one adapter or applies a `RendererProfile` to both. |
 | `companion_assets` | `read` | Returns the user-provided asset-slot contract for Live2D (2D), VRM (3D), and pet packs. |
 
 ### Command
@@ -31,14 +32,35 @@ Rendering and model assets stay outside Zeta core. This plugin never downloads, 
 /companion assets
 ```
 
-### Panels and page
+### Panels and pages
 
-`plugin.json` declares two optional panels:
+`plugin.json` declares four optional panels. Panel order is not a contract; hosts may show any subset.
 
 - `status` — native `list` panel sourced from `companion_state` with `{ "view": "status" }` (`field`, `value` columns).
-- `stage` — `html` panel served at `/plugins/view/companion/pages/companion.html`.
+- `stage` — `html` panel served from `pages/stage.html` (the first HTML panel, so it is the page-server mount entry).
+- `control` — `html` panel served from `pages/control.html`.
+- `preview` — `html` panel served from `pages/companion.html` (the original 2D/3D/pet state preview).
 
-`pages/companion.html` is fully self-contained (inline CSS/JS, canvas rendering, no external scripts, fonts, images, or network calls). It renders 2D/3D/pet previews from `companion_state` through the host `window.__zetaPage.callTool` bridge when available, and falls back to an embedded sample snapshot otherwise.
+The pages are fully self-contained (inline CSS/JS, canvas rendering, no external scripts, fonts, images, or network calls). With `@linxiraos/zeta-page-server`, the companion mount looks like:
+
+```bash
+bun packages/page-server/src/cli.ts --plugins plugins --print-urls
+# http://127.0.0.1:43110/plugins/companion              → stage.html
+# http://127.0.0.1:43110/plugins/companion/control.html → control panel
+# http://127.0.0.1:43110/plugins/companion/companion.html → preview panel
+```
+
+`pages/stage.html` is a transparent, fullscreen, DPR-aware canvas stand-in for a hosted Live2D/VRM stage. It has no visible UI chrome, scales to 16:9, 9:16, and arbitrary window shapes, and is intended for an OBS browser source. When the host bridge exists it calls `companion_performance` with `action: "frame"` on a throttled 20–30 fps loop (one request in flight); otherwise it draws a deterministic demo frame. Hosts can push frames directly:
+
+```js
+window.__zetaStage.update(frame); // the renderer-neutral PerformanceFrame
+```
+
+`pages/control.html` provides four emotion sliders, gaze and gesture selects, speech text/duration with Speak/Tick/Stop/Reset buttons, an adapter profile select, and a small schematic preview. It sends the same tool call through `window.__zetaPage.callTool` and shows the returned frame, Live2D, and VRM JSON. Both pages fall back to deterministic demo data when the bridge is unavailable.
+
+These pages are preview shells, not Live2D/VRM renderers: they draw a renderer-neutral schematic avatar from the frame so the performance data is visible without loading a model.
+
+`pages/companion.html` renders 2D/3D/pet previews from `companion_state` through the host bridge, with an embedded sample snapshot fallback.
 
 ## Unified state model
 
@@ -118,6 +140,7 @@ All actions also accept optional `intensity` (`0..1`) and `durationMs` (`0..3000
 ## Permissions and security
 
 - `companion_action` is restricted to declared actions and per-action accepted fields. Unknown actions return `unknown_action`.
+- `companion_performance` validates its action, per-action fields, nested `SpeechTimeline`/`RendererProfile` shapes, and every numeric value. Unknown fields and path-like profile ids are rejected; the tool never reads a model path, opens a file, or uses the network, and its arguments cannot grant a permission.
 - Any action name, field, or value that implies filesystem, screen, URL, input-device, shell, network, credential, or host-grant capability is rejected with `permission_denied`. This includes fields such as `path`, `file`, `url`, `screen`, `x`/`y`, `command`, `mouse`, `camera`, `token`, `force`, `grant`, `permission`, and `prompt`.
 - Prompt or argument text never grants a capability: passing `grant`, `force`, `approved`, or similar fields is rejected, even alongside a valid action.
 - Path-like or URL-like values (`../`, `/`, `C:\`, `scheme://`) are rejected before whitelist lookup.
@@ -133,17 +156,71 @@ All actions also accept optional `intensity` (`0..1`) and `durationMs` (`0..3000
 
 No external model, animation, or image assets are included in this package.
 
+## Performance core and renderer adapters
+
+`src/performance/` is a renderer-neutral, deterministic performance layer. It does not use per-frame randomness or treat long motion clips as idle. A host renderer creates one `PerformanceDirector` and ticks it at its render rate:
+
+```ts
+import { createPerformanceDirector } from "./src/performance/index.ts";
+import { mapFrameToLive2D } from "./src/adapters/live2d.ts";
+import { mapFrameToVRM } from "./src/adapters/vrm.ts";
+
+const director = createPerformanceDirector({ seed: 7 });
+director.speak({
+  text: "Hello!",
+  startMs: 0,
+  durationMs: 1800,
+  visemes: [{ atMs: 80, viseme: "ih" }, { atMs: 240, viseme: "ou" }],
+});
+
+const frame = director.tick(16.7);
+const live2d = mapFrameToLive2D(frame, profile); // { parameters }
+const vrm = mapFrameToVRM(frame, profile); // { expressions, visemes, bones, lookAt }
+```
+
+- The director composes breathing, hazard-based blink, semantic gaze, continuous expression blending, speech/viseme playback with coarticulation, and authored gesture atoms.
+- `SpeechTimeline` may carry phoneme-level visemes, word timing/emphasis, pauses, sentence ends, an audio envelope, or only text; the fallback is deterministic.
+- `RendererProfile` supplies per-model parameter/bone aliases, ranges, rest pose, expression/viseme maps, and mirroring. Changing models should be a profile change, not a code change.
+- Live2D output is standard Cubism parameter values; VRM output is expression/viseme weights plus Euler-degree bone rotations and a look-at target. The plugin still never loads models or renders them.
+- A renderer should use the audio playback clock as the master clock for speech and call `director.tick(deltaMs)` from its animation loop.
+
+## Tool-driven performance
+
+`companion_performance` (approval `write`) wraps one lazily-created `PerformanceDirector` per extension instance. The director is seeded with a fixed seed, so identical call sequences produce identical frames.
+
+| `action` | Required input | Effect |
+| --- | --- | --- |
+| `frame` | — | Tick the director (`deltaMs`, default `16.7`) and return the current frame. |
+| `speak` | `speech` or non-empty `text` | Play the supplied `SpeechTimeline`; otherwise build one from `text` with `estimateVisemes` and a deterministic duration estimate. `durationMs` overrides the estimate. |
+| `stop` | — | Stop speech only; the rest of the performance state is preserved. |
+| `emotion` | `emotion` | Blend toward `{ valence, arousal, affinity, dominance }` components (clamped `-1..1`). |
+| `gaze` | `gaze` | Set `camera`, `user`, `speaker`, `thought`, `screen`, `left`, `right`, or `none`. |
+| `gesture` | `gesture` | Request `{ id, intensity?, params? }` from the authored gesture set. |
+| `reset` | — | Replace the director with a fresh seeded instance (neutral emotion, `user` gaze, no speech, no gestures). |
+
+Every action accepts optional `deltaMs` (`0..1000`; the director substeps at 10 ms and caps one tick at 100 ms) and `profile`:
+
+- omitted — both default adapter mappings (`live2d` and `vrm`).
+- `"live2d"` or `"vrm"` — only that adapter is returned.
+- a `RendererProfile` object — the same sanitized profile is passed to both adapters. Profile maps, ranges, rest pose, expression/viseme maps, bone maps, and mirroring are metadata only; no model file is opened.
+
+Success returns `{ ok: true, action, frame, live2d?, vrm?, state }`. `frame` is the renderer-neutral `PerformanceFrame`; `state` is `{ speaking, emotion, gaze, frame }`. Malformed actions, unknown fields, non-finite numbers, invalid visemes/gestures, and path-like profile ids return a structured `{ ok: false, code, message, field? }` with `isError: true`; the tool never throws and never grants a capability from its arguments.
+
 ## Tests
 
 ```bash
 bun test
 ```
 
-The suite is offline and deterministic: it stubs the host API, exercises 2D/3D/pet normalization, pet state mapping, whitelist validation and permission denial, malformed inputs, tool/command behavior, locales, and static checks that the page and module stay self-contained.
+The suite is offline and deterministic: it stubs the host API, exercises 2D/3D/pet normalization, pet state mapping, whitelist validation and permission denial, malformed inputs, tool/command behavior, locales, performance-core determinism/lip-sync/gestures, both renderer adapters, and static checks that the pages and module stay self-contained. `test/companion-stage.test.ts` covers `companion_performance` registration, every action, adapter selection, malformed inputs, the panel contract, and the stage/control page bridge contracts.
 
 ## Limitations
 
-- The plugin maintains in-memory companion state per extension instance. Persisting `state.json` / `commands/*.json` to the pet directory, and rendering Live2D/VRM assets, are host/sidecar responsibilities outside this slice.
-- Motion duration is recorded for renderers to consume; automatic expiry back to idle is not scheduled.
-- `visemes` are reserved zeroed slots; audio-driven lip sync is not part of this slice.
-- Speech, microphone, camera, screen, URL, and filesystem features are intentionally absent and rejected.
+- The plugin maintains in-memory companion state and one in-memory performance director per extension instance. Persisting `state.json` / `commands/*.json` to the pet directory, and rendering Live2D/VRM assets, are host/sidecar responsibilities outside this slice.
+- The performance core and adapters are libraries. `pages/stage.html`, `pages/control.html`, and `pages/companion.html` are schematic canvas preview shells, not Live2D/VRM renderers; a host renderer must apply the returned channel values to a real model.
+- The stage page draws a simplified neutral avatar (head, eyes, brows, mouth, torso, one gesturing arm). It is not a model viewer and does not reproduce model-specific expression artwork, physics, hair, or full-body IK.
+- Page delivery is host-dependent: the page calls `window.__zetaPage.callTool` only when the host injects that bridge. A plain page-server URL has no bridge, so the stage/control pages deliberately run on deterministic demo frames. The OBS workflow needs a host webview/browser source that injects the bridge; a bare browser tab will show the demo.
+- The stage animation loop is throttled to roughly 20–30 fps and keeps at most one tool call in flight. Background tabs, `prefers-reduced-motion`, and browser throttling can reduce or stop animation; reduced-motion mode draws one static frame.
+- Speech timing is only as precise as the supplied `SpeechTimeline`; the text-only fallback uses `estimateVisemes` plus a deterministic character-count duration and is not a substitute for forced alignment or real audio.
+- Gesture atoms are intentionally small (upper body/head/hands); full-body IK, locomotion, and arbitrary clip playback are out of scope.
+- Speech, microphone, camera, screen, URL, and filesystem features are intentionally absent and rejected. The performance tool never accesses the network, filesystem, model files, or host grants.

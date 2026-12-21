@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+		/>
+		<title>Companion stage · preview shell</title>
+		<style>
+			html,
+			body {
+				margin: 0;
+				padding: 0;
+				width: 100%;
+				height: 100%;
+				overflow: hidden;
+				background: transparent;
+			}
+			#stage {
+				position: fixed;
+				inset: 0;
+				display: block;
+				width: 100%;
+				height: 100%;
+				background: transparent;
+			}
+		</style>
+	</head>
+	<body>
+		<!--
+			Preview shell only. This page is a renderer-neutral canvas stand-in for a
+			hosted Live2D or VRM stage; it does not load models, textures, or fonts,
+			and it makes no network requests. The transparent fullscreen canvas is
+			designed for an OBS browser source and adapts to 16:9, 9:16, and other
+			window shapes.
+		-->
+		<canvas
+			id="stage"
+			role="img"
+			aria-label="Companion performance preview shell with a transparent background"
+		></canvas>
+		<script>
+			(function () {
+				"use strict";
+
+				var canvas = document.getElementById("stage");
+				if (!canvas) return;
+				var ctx = canvas.getContext("2d");
+				if (!ctx) return;
+
+				var FRAME_INTERVAL_MS = 33;
+				var BRIDGE_RETRY_MS = 1500;
+				var VISEME_IDS = ["sil", "aa", "ih", "ou", "ee", "oh"];
+
+				var state = {
+					frame: demoFrame(0),
+					source: "demo",
+					inFlight: false,
+					lastBridgeCallAt: 0,
+					lastHostPushAt: -100000,
+					bridgeRetryAt: 0,
+					running: false,
+					rafId: 0,
+					width: 1,
+					height: 1,
+					dpr: 1
+				};
+
+				function number(value, fallback) {
+					return typeof value === "number" && isFinite(value) ? value : fallback;
+				}
+
+				function clamp(value, min, max) {
+					return value < min ? min : value > max ? max : value;
+				}
+
+				function now() {
+					return typeof performance !== "undefined" && typeof performance.now === "function"
+						? performance.now()
+						: Date.now();
+				}
+
+				function getBridge() {
+					var api = window.__zetaPage;
+					if (api && typeof api.callTool === "function") return api;
+					return null;
+				}
+
+				function unwrapResult(result) {
+					if (!result || typeof result !== "object") return null;
+					if (result.details && typeof result.details === "object") return result.details;
+					if (Array.isArray(result.content)) {
+						for (var index = 0; index < result.content.length; index += 1) {
+							var block = result.content[index];
+							if (block && block.type === "text" && typeof block.text === "string") {
+								try {
+									var parsed = JSON.parse(block.text);
+									if (parsed && typeof parsed === "object") return parsed;
+								} catch (error) {
+									// Try the next content block.
+								}
+							}
+						}
+					}
+					return result;
+				}
+
+				function reducedMotion() {
+					try {
+						return (
+							typeof window.matchMedia === "function" &&
+							window.matchMedia("(prefers-reduced-motion: reduce)").matches
+						);
+					} catch (error) {
+						return false;
+					}
+				}
+
+				function visemeWeights(viseme) {
+					var weights = { sil: 0, aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+					if (viseme === "sil") weights.sil = 1;
+					else weights[viseme] = 1;
+					return weights;
+				}
+
+				function blinkAt(timeMs) {
+					var phase = timeMs % 3800;
+					if (phase >= 140) return 1;
+					return Math.abs(Math.cos((phase / 140) * Math.PI));
+				}
+
+				function demoGestureAt(timeMs) {
+					var phase = timeMs % 7200;
+					if (phase >= 1500) return null;
+					var progress = phase / 1500;
+					return {
+						id: "wave",
+						phase: progress < 0.25 ? "anticipation" : progress < 0.55 ? "stroke" : progress < 0.8 ? "hold" : "release",
+						progress: progress,
+						weight: 0.85 * Math.sin(Math.PI * progress),
+						params: {}
+					};
+				}
+
+				function demoFrame(timeMs) {
+					var time = number(timeMs, 0);
+					var viseme = VISEME_IDS[Math.floor(time / 180) % VISEME_IDS.length];
+					var mouthOpen = viseme === "sil" ? 0 : 0.28 + 0.28 * (0.5 + 0.5 * Math.sin(time / 120));
+					var sway = Math.sin(time / 2300);
+					var chest = 0.5 + 0.5 * Math.sin(time / 2200);
+					return {
+						timeMs: time,
+						deltaMs: FRAME_INTERVAL_MS,
+						expression: {
+							target: "happy",
+							intensity: 0.55,
+							weights: { neutral: 0.45, happy: 0.55 },
+							micro: {
+								brow: 0.18 + 0.05 * Math.sin(time / 1700),
+								cheek: 0.2,
+								eyeSquint: 0.08,
+								mouthAsymmetry: 0.05
+							}
+						},
+						gaze: {
+							target: "user",
+							eyeX: Math.sin(time / 1900) * 0.18,
+							eyeY: Math.sin(time / 2600) * 0.08,
+							headYaw: Math.sin(time / 2800) * 6,
+							headPitch: Math.sin(time / 2100) * 3,
+							headRoll: Math.sin(time / 3200) * 2.5,
+							neckYaw: Math.sin(time / 3000) * 2,
+							neckPitch: Math.sin(time / 2400) * 1.5,
+							blink: blinkAt(time)
+						},
+						body: {
+							breath: Math.sin(time / 2400) * 0.5,
+							swayX: sway * 0.24,
+							swayY: Math.sin(time / 3000) * 0.08,
+							lean: Math.sin(time / 4100) * 0.12,
+							shoulderL: 0.08 + chest * 0.04,
+							shoulderR: 0.1 + chest * 0.04,
+							chest: chest
+						},
+						mouth: {
+							active: viseme !== "sil",
+							timeMs: time,
+							progress: (time % 1080) / 1080,
+							viseme: viseme,
+							visemeWeights: visemeWeights(viseme),
+							mouthOpen: mouthOpen,
+							mouthForm: Math.sin(time / 1600) * 0.25,
+							jaw: mouthOpen * 0.7,
+							emphasis: 0.15,
+							pause: false,
+							sentenceEnd: false
+						},
+						gesture: demoGestureAt(time)
+					};
+				}
+
+				function resizeCanvas() {
+					var width = Math.max(1, Math.floor(window.innerWidth || 1));
+					var height = Math.max(1, Math.floor(window.innerHeight || 1));
+					var dpr = clamp(number(window.devicePixelRatio, 1), 1, 3);
+					var pixelWidth = Math.max(1, Math.round(width * dpr));
+					var pixelHeight = Math.max(1, Math.round(height * dpr));
+					if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+						canvas.width = pixelWidth;
+						canvas.height = pixelHeight;
+					}
+					state.width = width;
+					state.height = height;
+					state.dpr = dpr;
+				}
+
+				function draw() {
+					resizeCanvas();
+					ctx.setTransform(1, 0, 0, 1, 0, 0);
+					ctx.clearRect(0, 0, canvas.width, canvas.height);
+					ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+					drawAvatar(state.frame, state.width, state.height);
+				}
+
+				function roundedPath(context, x, y, width, height, radius) {
+					var r = Math.min(radius, width / 2, height / 2);
+					context.beginPath();
+					context.moveTo(x + r, y);
+					context.lineTo(x + width - r, y);
+					context.quadraticCurveTo(x + width, y, x + width, y + r);
+					context.lineTo(x + width, y + height - r);
+					context.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+					context.lineTo(x + r, y + height);
+					context.quadraticCurveTo(x, y + height, x, y + height - r);
+					context.lineTo(x, y + r);
+					context.quadraticCurveTo(x, y, x + r, y);
+					context.closePath();
+				}
+
+				function drawArm(context, shoulderX, shoulderY, elbowX, elbowY, handX, handY, sleeve, skin) {
+					context.lineCap = "round";
+					context.lineJoin = "round";
+					context.strokeStyle = sleeve;
+					context.lineWidth = 25;
+					context.beginPath();
+					context.moveTo(shoulderX, shoulderY);
+					context.quadraticCurveTo(elbowX, elbowY, handX, handY);
+					context.stroke();
+					context.strokeStyle = skin;
+					context.lineWidth = 15;
+					context.beginPath();
+					context.moveTo((elbowX + handX) / 2, (elbowY + handY) / 2);
+					context.lineTo(handX, handY);
+					context.stroke();
+					context.fillStyle = skin;
+					context.beginPath();
+					context.arc(handX, handY, 11, 0, Math.PI * 2);
+					context.fill();
+				}
+
+				function drawAvatar(frame, width, height) {
+					var source = frame && typeof frame === "object" ? frame : {};
+					var expression = source.expression && typeof source.expression === "object" ? source.expression : {};
+					var micro = expression.micro && typeof expression.micro === "object" ? expression.micro : {};
+					var gaze = source.gaze && typeof source.gaze === "object" ? source.gaze : {};
+					var body = source.body && typeof source.body === "object" ? source.body : {};
+					var mouth = source.mouth && typeof source.mouth === "object" ? source.mouth : {};
+					var gesture = source.gesture && typeof source.gesture === "object" ? source.gesture : null;
+
+					var yaw = clamp(number(gaze.headYaw, 0) / 18, -1, 1);
+					var pitch = clamp(number(gaze.headPitch, 0) / 18, -1, 1);
+					var roll = (clamp(number(gaze.headRoll, 0), -30, 30) * Math.PI) / 180;
+					var eyeX = clamp(number(gaze.eyeX, 0), -1, 1);
+					var eyeY = clamp(number(gaze.eyeY, 0), -1, 1);
+					var blink = clamp(number(gaze.blink, 1), 0, 1);
+					var swayX = clamp(number(body.swayX, 0), -1, 1);
+					var swayY = clamp(number(body.swayY, 0), -1, 1);
+					var lean = clamp(number(body.lean, 0), -1, 1);
+					var breath = clamp(number(body.breath, 0), -1, 1);
+					var mouthOpen = clamp(number(mouth.mouthOpen, 0), 0, 1);
+					var mouthForm = clamp(number(mouth.mouthForm, 0), -1, 1);
+					var jaw = clamp(number(mouth.jaw, 0), 0, 1);
+					var brow = clamp(number(micro.brow, 0), -1, 1);
+					var cheek = clamp(number(micro.cheek, 0), -1, 1);
+					var viseme = typeof mouth.viseme === "string" ? mouth.viseme : "sil";
+					var emphasis = clamp(number(mouth.emphasis, 0), 0, 1);
+					var timeMs = number(source.timeMs, 0);
+
+					var scale = Math.min(width / 360, height / 520) * 0.92;
+					ctx.save();
+					ctx.translate(width / 2, height / 2);
+					ctx.scale(scale, scale);
+					ctx.translate(-180, -260);
+
+					// Soft grounded shadow followed by the torso; both move with body sway.
+					ctx.fillStyle = "rgba(24, 28, 38, 0.16)";
+					ctx.beginPath();
+					ctx.ellipse(180 + swayX * 14, 518, 96 + breath * 2, 13, 0, 0, Math.PI * 2);
+					ctx.fill();
+
+					ctx.save();
+					ctx.translate(180 + swayX * 18, 390 + swayY * 7);
+					ctx.rotate(lean * 0.07);
+					var torsoGradient = ctx.createLinearGradient(0, -95, 0, 150);
+					torsoGradient.addColorStop(0, "#43506a");
+					torsoGradient.addColorStop(1, "#2b344a");
+					ctx.fillStyle = torsoGradient;
+					ctx.beginPath();
+					ctx.moveTo(-94, 152);
+					ctx.bezierCurveTo(-98, 20, -68, -94, 0, -96);
+					ctx.bezierCurveTo(68, -94, 98, 20, 94, 152);
+					ctx.closePath();
+					ctx.fill();
+
+					// Collar / chest highlight.
+					ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+					ctx.lineWidth = 3;
+					ctx.beginPath();
+					ctx.moveTo(-30, -88);
+					ctx.quadraticCurveTo(0, -60 + breath * 4, 30, -88);
+					ctx.stroke();
+
+					// Arms. The stage is upper-body only; gestures move one arm at a time.
+					var armWeight = gesture ? clamp(number(gesture.weight, 0), 0, 1) : 0;
+					var armId = gesture && typeof gesture.id === "string" ? gesture.id : "";
+					ctx.restore();
+
+					if (armWeight > 0.02) {
+						var shoulderRightX = 180 + swayX * 18 + 74;
+						var shoulderRightY = 390 + swayY * 7 - 68;
+						var shoulderLeftX = 180 + swayX * 18 - 74;
+						var shoulderLeftY = 390 + swayY * 7 - 68;
+						var wave = Math.sin(timeMs / 110) * 8;
+						if (armId === "wave") {
+							drawArm(
+								ctx,
+								shoulderRightX,
+								shoulderRightY,
+								shoulderRightX + 34 * armWeight,
+								shoulderRightY - 46 * armWeight,
+								shoulderRightX + 52 * armWeight + wave,
+								shoulderRightY - 108 * armWeight,
+								"#3a455d",
+								"#f0cfb6"
+							);
+						} else if (armId === "point") {
+							drawArm(
+								ctx,
+								shoulderRightX,
+								shoulderRightY,
+								shoulderRightX + 32 * armWeight,
+								shoulderRightY + 4 * armWeight,
+								shoulderRightX + 104 * armWeight,
+								shoulderRightY - 4 * armWeight,
+								"#3a455d",
+								"#f0cfb6"
+							);
+						} else if (armId === "shrug") {
+							drawArm(
+								ctx,
+								shoulderLeftX,
+								shoulderLeftY,
+								shoulderLeftX - 28 * armWeight,
+								shoulderLeftY + 26 * armWeight,
+								shoulderLeftX - 46 * armWeight,
+								shoulderLeftY + 54 * armWeight,
+								"#3a455d",
+								"#f0cfb6"
+							);
+							drawArm(
+								ctx,
+								shoulderRightX,
+								shoulderRightY,
+								shoulderRightX + 28 * armWeight,
+								shoulderRightY + 26 * armWeight,
+								shoulderRightX + 46 * armWeight,
+								shoulderRightY + 54 * armWeight,
+								"#3a455d",
+								"#f0cfb6"
+							);
+						} else if (armId === "hand_to_chest") {
+							drawArm(
+								ctx,
+								shoulderLeftX,
+								shoulderLeftY,
+								shoulderLeftX + 18 * armWeight,
+								shoulderLeftY + 62 * armWeight,
+								shoulderLeftX + 54 * armWeight,
+								shoulderLeftY + 88 * armWeight,
+								"#3a455d",
+								"#f0cfb6"
+							);
+						} else if (armId === "think_pose") {
+							drawArm(
+								ctx,
+								shoulderRightX,
+								shoulderRightY,
+								shoulderRightX - 18 * armWeight,
+								shoulderRightY - 26 * armWeight,
+								shoulderRightX - 36 * armWeight,
+								shoulderRightY - 84 * armWeight,
+								"#3a455d",
+								"#f0cfb6"
+							);
+						}
+					}
+
+					// Neck and head.
+					ctx.fillStyle = "#e7c4aa";
+					roundedPath(ctx, 180 + swayX * 8 - 17, 238 + swayY * 3, 34, 66, 15);
+					ctx.fill();
+
+					ctx.save();
+					ctx.translate(
+						180 + swayX * 20 + yaw * 6,
+						170 + swayY * 6 - pitch * 4 - breath * 2
+					);
+					ctx.rotate(roll);
+
+					// Ears.
+					ctx.fillStyle = "#ecc9b1";
+					ctx.beginPath();
+					ctx.ellipse(-76, 2, 13, 20, -0.15, 0, Math.PI * 2);
+					ctx.ellipse(76, 2, 13, 20, 0.15, 0, Math.PI * 2);
+					ctx.fill();
+
+					// Head.
+					var skinGradient = ctx.createLinearGradient(0, -85, 0, 92);
+					skinGradient.addColorStop(0, "#f6ddc8");
+					skinGradient.addColorStop(1, "#eec3a8");
+					ctx.fillStyle = skinGradient;
+					ctx.beginPath();
+					ctx.ellipse(0, 0, 76, 91, 0, 0, Math.PI * 2);
+					ctx.fill();
+					ctx.strokeStyle = "rgba(122, 78, 64, 0.22)";
+					ctx.lineWidth = 2;
+					ctx.stroke();
+
+					// Hair cap and side locks.
+					ctx.fillStyle = "#3a3348";
+					ctx.beginPath();
+					ctx.moveTo(-78, -8);
+					ctx.bezierCurveTo(-84, -82, -44, -112, 0, -112);
+					ctx.bezierCurveTo(44, -112, 84, -82, 78, -8);
+					ctx.bezierCurveTo(64, -58, 42, -76, 0, -78);
+					ctx.bezierCurveTo(-42, -76, -64, -58, -78, -8);
+					ctx.closePath();
+					ctx.fill();
+					ctx.beginPath();
+					ctx.ellipse(-67, 18, 15, 48, -0.18, 0, Math.PI * 2);
+					ctx.ellipse(67, 18, 15, 48, 0.18, 0, Math.PI * 2);
+					ctx.fill();
+
+					// Feature offset makes yaw/pitch readable without a 3D renderer.
+					var fx = yaw * 13;
+					var fy = -pitch * 9;
+
+					// Brows.
+					var browLift = -brow * 9;
+					ctx.strokeStyle = "#4b3a44";
+					ctx.lineWidth = 4.5;
+					ctx.lineCap = "round";
+					ctx.beginPath();
+					ctx.moveTo(-40 + fx, -39 + fy + browLift + 3);
+					ctx.quadraticCurveTo(-27 + fx, -46 + fy + browLift, -13 + fx, -39 + fy + browLift);
+					ctx.moveTo(13 + fx, -39 + fy + browLift);
+					ctx.quadraticCurveTo(27 + fx, -46 + fy + browLift, 40 + fx, -39 + fy + browLift + 3);
+					ctx.stroke();
+
+					// Eyes and pupils.
+					var eyeHeight = Math.max(1.4, 17 * blink);
+					for (var side = -1; side <= 1; side += 2) {
+						var ex = side * 28 + fx;
+						var ey = -10 + fy;
+						ctx.fillStyle = "#fbf7f3";
+						ctx.beginPath();
+						ctx.ellipse(ex, ey, 13, eyeHeight, 0, 0, Math.PI * 2);
+						ctx.fill();
+						if (blink < 0.14) {
+							ctx.strokeStyle = "#5b4249";
+							ctx.lineWidth = 2.5;
+							ctx.beginPath();
+							ctx.moveTo(ex - 12, ey);
+							ctx.quadraticCurveTo(ex, ey + 3, ex + 12, ey);
+							ctx.stroke();
+						} else {
+							ctx.fillStyle = "#313a52";
+							ctx.beginPath();
+							ctx.ellipse(
+								ex + eyeX * 4.2,
+								ey - eyeY * 3.2,
+								5.8,
+								Math.min(8, eyeHeight * 0.72),
+								0,
+								0,
+								Math.PI * 2
+							);
+							ctx.fill();
+							ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+							ctx.beginPath();
+							ctx.arc(ex + eyeX * 4.2 - 1.7, ey - eyeY * 3.2 - 2.1, 1.5, 0, Math.PI * 2);
+							ctx.fill();
+						}
+					}
+
+					// Cheeks.
+					if (cheek > 0.01) {
+						ctx.fillStyle = "rgba(225, 121, 121, " + (0.16 + cheek * 0.2).toFixed(3) + ")";
+						ctx.beginPath();
+						ctx.ellipse(-48 + fx, 22 + fy, 14, 8, 0, 0, Math.PI * 2);
+						ctx.ellipse(48 + fx, 22 + fy, 14, 8, 0, 0, Math.PI * 2);
+						ctx.fill();
+					}
+
+					// Nose.
+					ctx.strokeStyle = "rgba(166, 107, 88, 0.55)";
+					ctx.lineWidth = 2;
+					ctx.beginPath();
+					ctx.moveTo(1 + fx, 12 + fy);
+					ctx.quadraticCurveTo(5 + fx, 20 + fy, 0 + fx, 22 + fy);
+					ctx.stroke();
+
+					// Mouth: viseme width plus open/form controls.
+					var widthBoost = viseme === "ee" ? 8 : viseme === "ou" ? -7 : viseme === "aa" ? 5 : 0;
+					var mouthWidth = clamp(29 + mouthForm * 9 + widthBoost, 15, 50);
+					var mouthHeight = clamp(2.5 + mouthOpen * 23 + jaw * 7, 2.5, 34);
+					var mouthX = fx * 0.7;
+					var mouthY = 48 + fy * 0.7 + mouthForm * 2.5;
+					ctx.fillStyle = "#8d3f4c";
+					ctx.beginPath();
+					ctx.ellipse(mouthX, mouthY, mouthWidth / 2, mouthHeight / 2, 0, 0, Math.PI * 2);
+					ctx.fill();
+					if (mouthHeight > 5) {
+						ctx.fillStyle = "#c26774";
+						ctx.beginPath();
+						ctx.ellipse(
+							mouthX,
+							mouthY + mouthHeight * 0.3,
+							Math.max(2, mouthWidth * 0.28),
+							Math.max(1.5, mouthHeight * 0.2),
+							0,
+							0,
+							Math.PI * 2
+						);
+						ctx.fill();
+					}
+					ctx.strokeStyle = "rgba(113, 52, 62, 0.7)";
+					ctx.lineWidth = 1.6;
+					ctx.beginPath();
+					ctx.moveTo(mouthX - mouthWidth / 2, mouthY);
+					ctx.quadraticCurveTo(mouthX, mouthY + emphasis * 2.5, mouthX + mouthWidth / 2, mouthY);
+					ctx.stroke();
+
+					ctx.restore();
+					ctx.restore();
+				}
+
+				function drawFrameFromResult(result) {
+					var details = unwrapResult(result);
+					if (details && details.ok === false) return false;
+					if (details && details.frame && typeof details.frame === "object") {
+						state.frame = details.frame;
+						state.source = "live";
+						draw();
+						return true;
+					}
+					return false;
+				}
+
+				function requestHostFrame(deltaMs) {
+					var bridge = getBridge();
+					if (!bridge) return;
+					try {
+						Promise.resolve(
+							bridge.callTool("companion_performance", {
+								action: "frame",
+								deltaMs: deltaMs
+							})
+						)
+							.then(function (result) {
+								if (!drawFrameFromResult(result)) {
+									state.source = "demo";
+									state.bridgeRetryAt = now() + BRIDGE_RETRY_MS;
+								}
+							})
+							.catch(function () {
+								state.source = "demo";
+								state.bridgeRetryAt = now() + BRIDGE_RETRY_MS;
+							})
+							.then(function () {
+								state.inFlight = false;
+							});
+					} catch (error) {
+						state.inFlight = false;
+						state.bridgeRetryAt = now() + BRIDGE_RETRY_MS;
+						state.source = "demo";
+					}
+				}
+
+				function updateFrame(timeMs) {
+					// Host-pushed frames win briefly so a host renderer can drive the stage.
+					if (timeMs - state.lastHostPushAt < 1000) return;
+					var bridge = getBridge();
+					if (!bridge || timeMs < state.bridgeRetryAt) {
+						state.frame = demoFrame(timeMs);
+						state.source = "demo";
+						return;
+					}
+					if (state.inFlight) return;
+					if (timeMs - state.lastBridgeCallAt < FRAME_INTERVAL_MS) return;
+					var delta =
+						state.lastBridgeCallAt > 0
+							? clamp(timeMs - state.lastBridgeCallAt, 8, 100)
+							: FRAME_INTERVAL_MS;
+					state.lastBridgeCallAt = timeMs;
+					state.inFlight = true;
+					requestHostFrame(Math.round(delta));
+				}
+
+				function tick(timestamp) {
+					if (!state.running) return;
+					state.rafId = window.requestAnimationFrame(tick);
+					updateFrame(typeof timestamp === "number" ? timestamp : now());
+					draw();
+				}
+
+				function start() {
+					if (state.running) return;
+					if (reducedMotion()) {
+						// Respect reduced motion: one static frame, plus explicit host pushes.
+						state.frame = demoFrame(0);
+						state.source = "demo";
+						if (getBridge()) {
+							state.inFlight = true;
+							requestHostFrame(0);
+						}
+						draw();
+						return;
+					}
+					state.running = true;
+					state.rafId = window.requestAnimationFrame(tick);
+				}
+
+				function stop() {
+					state.running = false;
+					if (state.rafId) {
+						window.cancelAnimationFrame(state.rafId);
+						state.rafId = 0;
+					}
+				}
+
+				// window.__zetaStage.update(frame) lets a host push a PerformanceFrame directly.
+				window.__zetaStage = {
+					previewShell: true,
+					update: function (next) {
+						if (!next || typeof next !== "object") return false;
+						var candidate = next.frame && typeof next.frame === "object" ? next.frame : next;
+						state.frame = candidate;
+						state.source = "host";
+						state.lastHostPushAt = now();
+						draw();
+						return true;
+					},
+					get frame() {
+						return state.frame;
+					},
+					get source() {
+						return state.source;
+					}
+				};
+
+				window.addEventListener("resize", draw);
+				window.addEventListener("load", function () {
+					if (reducedMotion()) start();
+				});
+				document.addEventListener("visibilitychange", function () {
+					if (document.hidden) stop();
+					else start();
+				});
+				try {
+					var motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+					if (motionQuery && typeof motionQuery.addEventListener === "function") {
+						motionQuery.addEventListener("change", function () {
+							stop();
+							start();
+						});
+					}
+				} catch (error) {
+					// Older hosts may not expose matchMedia; the animation loop still runs.
+				}
+
+				start();
+			})();
+		</script>
+	</body>
+</html>

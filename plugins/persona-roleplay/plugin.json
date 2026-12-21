@@ -1,0 +1,7 @@
+{
+	"id": "persona-roleplay",
+	"name": "Persona Roleplay",
+	"description": "Human-like roleplay timing policy for group chats and autonomous livestreams: debounce, mention bypass, probability gate, speaking debt/allowance, silent checks, quote likelihood, attention drift, multi-message segmentation, and mood. Decisions only; no text generation and no model calls.",
+	"category": "roleplay",
+	"official": true
+}

@@ -15,10 +15,13 @@
   "tool.remember.duplicate": "Duplicate memory ignored.",
   "tool.promote.success": "Promoted one reviewed fact into the persona scope.",
   "tool.promote.noPersona": "No persona scope is bound to this session; explicit promotion is unavailable.",
-  "command.help": "Usage: /memory-layered status | search <query> | remember <L1-L4> <text> | review | promote <fact> | export | import <json> | prune | help",
+  "tool.extract.summary": "Extraction applied: {applied} applied, {skipped} skipped.",
+  "tool.recall.summary": "Recalled {count} memories ({tokens}/{maxTokens} tokens).",
+  "command.help": "Usage: /memory-layered status | search <query> | recall [query] | remember <L1-L4> <text> | review | promote <fact> | export | import <json> | prune | help",
   "command.invalidScope": "Invalid host scope binding: {message}",
   "command.search.usage": "Usage: /memory-layered search <query>",
   "command.search.empty": "No matching memories.",
+  "command.recall.empty": "No memories to recall.",
   "command.remember.usage": "Usage: /memory-layered remember <L1-L4> <text>",
   "command.review.empty": "No memories to review.",
   "command.promote.usage": "Usage: /memory-layered promote <single-line fact>",
@@ -64,5 +67,8 @@
   "reason.secret": "Secrets and credentials cannot be promoted.",
   "reason.invalid-note": "Review note is invalid.",
   "reason.no-persona-scope": "No persona scope is bound to this session.",
-  "reason.invalid-request": "Invalid request parameters."
+  "reason.invalid-request": "Invalid request parameters.",
+  "reason.extraction-unavailable": "No host side-turn is available for extraction; pass an explicit extraction object.",
+  "reason.invalid-extraction": "Extraction input is malformed.",
+  "reason.extraction-failed": "Extraction failed."
 }

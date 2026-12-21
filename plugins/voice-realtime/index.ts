@@ -9,11 +9,20 @@ import {
 	type RuntimeEnv,
 	type VoiceStatus,
 } from "./src/runtime.ts";
+import { buildSpeechTimeline } from "./src/timeline.ts";
 
 export const PLUGIN_ID = "voice-realtime";
 export const STATUS_TOOL = "voice_realtime_status";
 export const CONTROL_TOOL = "voice_realtime_control";
+export const TIMELINE_TOOL = "voice_realtime_timeline";
 export const COMMAND_NAME = "voice-realtime";
+
+/** Stable tool names for Host manifests and tests. */
+export const PLUGIN_TOOLS = {
+	status: STATUS_TOOL,
+	control: CONTROL_TOOL,
+	timeline: TIMELINE_TOOL,
+} as const;
 
 export interface VoiceRealtimeHostConfig {
 	/** Host-implemented device/network boundary. */
@@ -101,8 +110,9 @@ function isFiniteNumber(value: unknown): value is number {
 /**
  * Extension factory. Registers:
  * - `voice_realtime_status` (read-only status/role/grant inspection)
+ * - `voice_realtime_timeline` (read-only deterministic speech timeline)
  * - `voice_realtime_control` (session state actions gated by Host grants)
- * - `/voice-realtime [status|cancel|barge-in]` (safe inspection/cancel command)
+ * - `/voice-realtime [status|timeline|cancel|barge-in]` (safe inspection/cancel command)
  *
  * `options` are for programmatic Host wiring/tests; when omitted the factory
  * reads the config installed by {@link configureVoiceRealtime} dynamically.
@@ -135,6 +145,53 @@ export function createVoiceRealtimeExtension(
 				runtimeEnvFor(ctx, (useHostConfig ? hostConfig : options).resolveRole),
 			);
 			return toolResult(status);
+		},
+	});
+
+	pi.registerTool({
+		name: TIMELINE_TOOL,
+		label: "Voice realtime timeline",
+		description:
+			"Build a deterministic speech timeline from text for lip-sync/animation: duration estimate, viseme events, word timings, pauses, sentence ends and an optional audio envelope. Read-only; needs no Host grants and never calls models, devices or the network.",
+		approval: "read",
+		parameters: Type.Object({
+			text: Type.String({ description: "Text to time. Cleaned and truncated to 4000 characters." }),
+			startMs: Type.Optional(Type.Number({ description: "Timeline start offset in milliseconds (>= 0, default 0)." })),
+			durationMs: Type.Optional(
+				Type.Number({ description: "Supplied duration in milliseconds (1-3600000); estimated from text when omitted." }),
+			),
+			speed: Type.Optional(
+				Type.Number({ description: "Speed used for the duration estimate (0.5-2.0, default 1)." }),
+			),
+			language: Type.Optional(
+				Type.String({ description: "Optional BCP-47-like language hint; timing remains text-driven." }),
+			),
+			visemes: Type.Optional(
+				Type.Any({
+					description:
+						'Supplied viseme events [{ atMs, viseme: "sil"|"aa"|"ih"|"ou"|"ee"|"oh", weight? }]; estimated from text when omitted.',
+				}),
+			),
+			words: Type.Optional(
+				Type.Any({
+					description:
+						"Supplied word timings [{ text, startMs, endMs, emphasis?, pitch? }]; derived from text when omitted.",
+				}),
+			),
+			pauses: Type.Optional(
+				Type.Any({ description: "Supplied pause ranges [{ startMs, endMs }]; derived from text when omitted." }),
+			),
+			sentenceEnds: Type.Optional(
+				Type.Any({ description: "Supplied sentence-end times in milliseconds; derived from text when omitted." }),
+			),
+			audioEnvelope: Type.Optional(Type.Any({ description: "Optional 0..1 amplitude samples (max 2048)." })),
+			envelopeStepMs: Type.Optional(
+				Type.Number({ description: "Milliseconds per envelope sample (10-2000, default 50)." }),
+			),
+		}),
+		async execute(_toolCallId, rawParams) {
+			const params = (rawParams && typeof rawParams === "object" ? rawParams : {}) as Record<string, unknown>;
+			return toolResult(buildSpeechTimeline(params));
 		},
 	});
 
@@ -241,7 +298,7 @@ export function createVoiceRealtimeExtension(
 	});
 
 	pi.registerCommand(COMMAND_NAME, {
-		description: "Inspect or cancel the voice-realtime session (status | cancel | barge-in).",
+		description: "Inspect or cancel the voice-realtime session (status | timeline | cancel | barge-in).",
 		handler: async (rawArgs, rawCtx) => {
 			const ctx = (rawCtx && typeof rawCtx === "object" ? rawCtx : {}) as PluginContextShape;
 			const t = translator(ctx);
@@ -249,7 +306,9 @@ export function createVoiceRealtimeExtension(
 				ctx.ui?.notify?.(message, level);
 			};
 			const args = isString(rawArgs) ? rawArgs.trim() : "";
-			const action = (args.split(/\s+/)[0] || "status").toLowerCase();
+			const [head = "status", ...rest] = args.split(/\s+/);
+			const action = (head || "status").toLowerCase();
+			const argument = rest.join(" ");
 
 			if (action === "cancel" || action === "stop") {
 				const result = await runtime.cancel();
@@ -282,6 +341,39 @@ export function createVoiceRealtimeExtension(
 				if (result.warning) notify(`${result.warning.code}: ${result.warning.message}`, "warning");
 				return;
 			}
+			if (action === "timeline") {
+				if (!argument) {
+					notify(t("command.timeline.usage", "Usage: /voice-realtime timeline <text>"), "warning");
+					return;
+				}
+				const built = buildSpeechTimeline({ text: argument });
+				if (!built.ok) {
+					notify(
+						t("command.timeline.error", "Cannot build a timeline: {reason}").replace(
+							"{reason}",
+							built.errors[0] ?? built.reason,
+						),
+						"warning",
+					);
+					return;
+				}
+				const source = built.estimated
+					? t("timeline.estimated", "estimated from text")
+					: t("timeline.supplied", "duration supplied");
+				notify(
+					t(
+						"command.timeline",
+						"Timeline: {duration} ms ({source}); visemes {visemes}, words {words}, pauses {pauses}.",
+					)
+						.replace("{duration}", String(built.timeline.durationMs))
+						.replace("{source}", source)
+						.replace("{visemes}", String(built.timeline.visemes?.length ?? 0))
+						.replace("{words}", String(built.timeline.words?.length ?? 0))
+						.replace("{pauses}", String(built.timeline.pauses?.length ?? 0)),
+				);
+				for (const warning of built.warnings) notify(warning, "warning");
+				return;
+			}
 			if (action === "status" || action === "help") {
 				const status = runtime.getStatus(
 					runtimeEnvFor(ctx, (useHostConfig ? hostConfig : options).resolveRole),
@@ -290,7 +382,7 @@ export function createVoiceRealtimeExtension(
 				return;
 			}
 			notify(
-				t("command.unknown", 'Unknown voice-realtime action "{action}". Use: status, cancel, barge-in.').replace(
+				t("command.unknown", 'Unknown voice-realtime action "{action}". Use: status, timeline, cancel, barge-in.').replace(
 					"{action}",
 					action,
 				),

@@ -13,14 +13,15 @@ Public monorepo for official Zeta plugins. The Zeta runtime, plugin loader, plug
 
 | Folder | Scope |
 |---|---|
-| `plugins/voice-realtime` | Realtime/voice-first TTS/STT/audio conversation, built on Zeta speech/model roles. |
-| `plugins/memory-layered` | Layered memory (L1 session summary, L2 core, L3 diary, L4 knowledge) plus local RAG/vector indexing, aligned with Zeta memory scopes. |
+| `plugins/voice-realtime` | Realtime/voice-first TTS/STT/audio conversation with deterministic speech timelines for lip-sync, built on Zeta speech/model roles. |
+| `plugins/memory-layered` | Layered memory (L1 session summary, L2 core, L3 diary, L4 knowledge) with deterministic lexical recall, context packing, and extraction, aligned with Zeta memory scopes. |
 | `plugins/research-roundtable` | Multi-model research/debate/synthesis flows and search/tool orchestration. |
-| `plugins/companion` | Unified companion plugin with LEVEL 2D (Live2D) and LEVEL 3D (VRM) modes, pet mode, motion/expression rendering, and main-model-controlled action APIs. Rendering/assets stay outside Zeta core. |
+| `plugins/companion` | Unified companion plugin with LEVEL 2D (Live2D) and LEVEL 3D (VRM) modes, pet mode, a deterministic performance core (breath, blink, gaze, visemes, gestures) with renderer adapters, and main-model-controlled action APIs. Rendering/assets stay outside Zeta core. |
 | `plugins/vision-multimodal` | Vision fallback and multimodal input/image handling via Zeta SDK/tool contracts. |
 | `plugins/notes-whiteboard` | Notes and Excalidraw-compatible whiteboard page/plugin. |
 | `plugins/bilibili-live` | Bilibili live danmaku/member/gift event connector with explicit Host grants; no model-owned credentials. |
 | `plugins/stream-persona` | Livestream persona/director combining voice, companion, memory and live-chat plugins; user/Host controls stream keys, monetization and platform compliance. |
+| `plugins/persona-roleplay` | Human-like roleplay policy for group chat and autonomous streams: speak/silence timing, debounce, quotes, attention drift, mood and multi-message cadence. |
 
 Each plugin is an independent package under `plugins/<id>/` with its own `package.json` (`zeta` manifest), extension entry, tests and README. Do not copy external project code or assets here; reference projects are behavioral references only unless their license and attribution are explicitly reviewed.
 
@@ -30,6 +31,20 @@ Each plugin is an independent package under `plugins/<id>/` with its own `packag
 - No secrets, API keys, cookies, stream keys or user data in the repository or tests.
 - Keep plugin actions permission-narrow: plugins may not grant credentials, widen approvals, or perform external sends without an explicit Host grant.
 - All tests must run without network access and use fixtures/mocks.
+
+## Page server
+
+Plugin HTML pages can be served from one loopback port instead of one hardcoded
+port per plugin:
+
+```bash
+bun run pages -- --port 43110 --token --print-urls
+```
+
+The server binds `127.0.0.1` by default, falls back through `43110-43199` if the
+preferred port is busy, and serves only each page's own directory (not the whole
+plugin package). Token mounts accept `?token=`, `x-zeta-page-token`, or the
+`zeta_page_token` cookie. `bun run test:pages` runs the page-server suite.
 
 ## License
 

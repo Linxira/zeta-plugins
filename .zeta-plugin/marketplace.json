@@ -6,13 +6,13 @@
   },
   "metadata": {
     "description": "Official Zeta plugins: voice, memory, research, companion 2D/3D, vision, notes, live connectors and livestream persona",
-    "version": "0.1.0",
+    "version": "0.0.1",
     "pluginRoot": "./plugins"
   },
   "plugins": [
     {
       "name": "voice-realtime",
-      "description": "Realtime/voice-first TTS/STT/audio conversation plugin",
+      "description": "Realtime/voice-first TTS/STT/audio conversation plugin with deterministic speech timelines for lip-sync",
       "source": "./plugins/voice-realtime",
       "category": "media"
     },
@@ -30,7 +30,7 @@
     },
     {
       "name": "companion",
-      "description": "Unified 2D Live2D and 3D VRM companion with pet mode and action APIs",
+      "description": "Unified 2D Live2D and 3D VRM companion with deterministic performance core, renderer adapters, stage/control pages, pet mode and action APIs",
       "source": "./plugins/companion",
       "category": "media"
     },
@@ -57,6 +57,12 @@
       "description": "Livestream persona and director composing voice, companion, memory and live chat",
       "source": "./plugins/stream-persona",
       "category": "media"
+    },
+    {
+      "name": "persona-roleplay",
+      "description": "Human-like roleplay policy for group chat and autonomous streams: timing, silence, quotes, attention drift, mood and multi-message cadence",
+      "source": "./plugins/persona-roleplay",
+      "category": "roleplay"
     }
   ]
 }

@@ -114,9 +114,9 @@ describe("manifest and locales", () => {
 			zeta: { version: string; extensions: string[]; locales: Record<string, string> };
 		}>("package.json");
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-notes-whiteboard");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
-		expect(pkg.zeta.version).toBe("0.1.0");
+		expect(pkg.zeta.version).toBe("1.0.0");
 		expect(pkg.zeta.extensions).toEqual(["./index.ts"]);
 		expect(pkg.zeta.locales).toEqual({ en: "locales/en.json", zh: "locales/zh.json" });
 		for (const file of Object.values(pkg.zeta.locales)) {

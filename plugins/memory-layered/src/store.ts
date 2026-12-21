@@ -81,6 +81,16 @@ export interface StoreStatus {
 	readonly dueForReview: number;
 }
 
+export interface DeleteCoreInput {
+	readonly scope: MemoryScope;
+	readonly coreKey: string;
+}
+
+export interface DeleteCoreResult {
+	readonly deleted: boolean;
+	readonly record?: MemoryRecord;
+}
+
 export interface SearchOptions extends AccessOptions {
 	readonly query: string;
 	readonly layers?: readonly MemoryLayer[];
@@ -261,6 +271,11 @@ export class LayeredMemoryStore {
 
 	get size(): number {
 		return this.records.size;
+	}
+
+	/** The configured callback adapter, if any; never a filesystem or network handle. */
+	get persistenceAdapter(): MemoryPersistenceAdapter | undefined {
+		return this.adapter;
 	}
 
 	private resolveNow(value?: Date | string): Date {
@@ -455,6 +470,24 @@ export class LayeredMemoryStore {
 			...(input.tags !== undefined ? { tags: input.tags } : {}),
 			...(input.importance !== undefined ? { importance: input.importance } : {}),
 		});
+	}
+
+	/**
+	 * Delete one L2 core record by scope and core key. The persona scope is
+	 * reserved for explicit reviewed promotion, so it can never be deleted here.
+	 * Invalid scopes/keys and missing records are a no-op rather than an error.
+	 */
+	deleteCore(input: DeleteCoreInput): DeleteCoreResult {
+		if (!isValidScope(input?.scope) || input.scope.kind === "persona") return { deleted: false };
+		const normalized = normalizeCoreKey(input.coreKey);
+		if (!normalized.ok || normalized.coreKey === undefined) return { deleted: false };
+		const id = this.coreIndex.get(this.coreKey(input.scope, normalized.coreKey));
+		if (id === undefined) return { deleted: false };
+		const record = this.records.get(id);
+		if (record === undefined) return { deleted: false };
+		const deletedRecord = cloneRecord(record);
+		this.deleteRecord(id);
+		return { deleted: true, record: deletedRecord };
 	}
 
 	list(options: AccessOptions & { readonly layers?: readonly MemoryLayer[] }): MemoryRecord[] {

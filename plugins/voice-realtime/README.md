@@ -1,9 +1,10 @@
 # voice-realtime
 
 Official Zeta plugin slice for realtime/voice-first conversation: a voice session
-state model, transcript/audio chunk normalization, TTS/STT request planning on
-Zeta's `speech` and `dictation` model roles, explicit Host-grant checks and
-barge-in/cancellation semantics.
+state model, transcript/audio chunk normalization, deterministic speech
+timelines for lip-sync, TTS/STT request planning on Zeta's `speech` and
+`dictation` model roles, explicit Host-grant checks and barge-in/cancellation
+semantics.
 
 The plugin is pure TypeScript with **no device, network, credential or file
 access**. All side effects live behind a Host-implemented `VoiceHostAdapter`
@@ -13,13 +14,14 @@ access**. All side effects live behind a Host-implemented `VoiceHostAdapter`
 
 | Path | Purpose |
 | --- | --- |
-| `index.ts` | Extension factory: `voice_realtime_status`, `voice_realtime_control`, `/voice-realtime`; Host wiring (`configureVoiceRealtime`, `createVoiceRealtimeExtension`). |
+| `index.ts` | Extension factory: `voice_realtime_status`, `voice_realtime_timeline`, `voice_realtime_control`, `/voice-realtime`; Host wiring (`configureVoiceRealtime`, `createVoiceRealtimeExtension`). |
 | `src/types.ts` | Shared types and the `VoiceHostAdapter` contract. |
 | `src/session.ts` | Pure `idle / listening / thinking / speaking` reducer with barge-in and cancel effects. |
 | `src/normalize.ts` | Audio chunk and transcript normalization (base64/data URI/binary, format aliases, malformed-input errors). |
+| `src/timeline.ts` | Deterministic text → speech timeline builder (duration estimate, visemes, words, pauses, sentence ends, audio envelope). |
 | `src/planning.ts` | Speech/dictation role resolution (`@speech`, `@dictation` or callback resolver) and TTS/STT request plans. |
 | `src/permissions.ts` | Fail-closed `HostGrantGate` for `microphone`, `audio-device`, `external-send` grants (including expiry). |
-| `src/runtime.ts` | Orchestrator: permission checks, adapter calls, cancellation/abort races, status. |
+| `src/runtime.ts` | Orchestrator: permission checks, adapter calls, cancellation/abort races, speak timelines, status. |
 
 ## Usage
 
@@ -34,24 +36,48 @@ zetacode plugin link plugins/voice-realtime
 - **`voice_realtime_status`** (`approval: "read"`) — returns the session state,
   Host grant snapshot, resolved `speech`/`dictation` roles, adapter capability
   flags and derived capabilities. It never touches devices or the network.
+- **`voice_realtime_timeline`** (`approval: "read"`) — builds a deterministic
+  speech timeline from `text` (optional `startMs`, `durationMs`, `speed`,
+  `language`, `visemes`, `words`, `pauses`, `sentenceEnds`, `audioEnvelope`,
+  `envelopeStepMs`). Returns `{ ok, timeline, estimated, warnings }` or a
+  structured `{ ok: false, reason, errors }`. Needs no Host grants and never
+  calls models, devices or the network.
 - **`voice_realtime_control`** (`approval: "write"`) — actions:
   - `start_listening` → requires the `microphone` grant and adapter `startCapture`
   - `ingest_transcript` (`text`, optional `final`, `language`) → partial/final transcript events
   - `transcribe_audio` (`audio`, optional format/sample rate/channels/language/prompt) → requires the `dictation` role; the `microphone` grant when the session is `listening`; `external-send` when the role is external
-  - `speak` (`text`, optional voice/format/sample rate/speed/language) → requires the `speech` role; `audio-device`; `external-send` when the role is external
+  - `speak` (`text`, optional voice/format/sample rate/speed/language) → requires the `speech` role; `audio-device`; `external-send` when the role is external. Successful results include the `timeline` used for lip-sync
   - `barge_in` → interrupts `speaking`/`thinking`, stops playback/aborts in-flight work, starts a fresh listening turn when `microphone` is granted (otherwise returns to `idle` with a permission warning)
   - `cancel` → aborts in-flight work and returns to `idle`; always permitted
   - `send_external` (`text` or `audio`, optional `kind`/`destination`/`metadata`) → requires `external-send` and adapter `sendExternal`
 
+### Speech timelines
+
+`buildSpeechTimeline(input)` (see `src/timeline.ts`) never throws. Missing
+`durationMs` is estimated deterministically: CJK characters ≈170 ms, other
+non-space characters ≈55 ms, punctuation adds a 120 ms pause, the result is
+floored at 300 ms, capped at 600 000 ms and divided by `speed` (0.5–2.0). The
+returned `estimated` flag is true when `durationMs` came from that estimate.
+Missing visemes are generated from vowels, consonant groups, CJK code points
+and punctuation (`sil`); supplied visemes, words, pauses, sentence ends and
+audio envelope are normalized (sorted, deduped, clamped) and kept instead of
+being re-derived. Limits: 4000 text characters, 4096 visemes, 2048 words, 64
+pauses, 2048 envelope samples, `envelopeStepMs` 10–2000.
+
+`runtime.speak(...)` returns the timeline on success, estimated from the spoken
+text. Host code can pass `RuntimeEnv.timeline` (same shape as timeline tool
+input) to supply exact timing; malformed input falls back to the text estimate.
+
 ### Slash command
 
 ```text
-/voice-realtime [status|cancel|barge-in]
+/voice-realtime [status|timeline <text>|cancel|barge-in]
 ```
 
 `status` prints state, adapter readiness, granted/missing permissions and
-resolved roles (`en` / `zh` catalogues). `cancel` and `barge-in` are safe
-controls; none of these commands can grant permissions.
+resolved roles (`en` / `zh` catalogues). `timeline <text>` prints the estimated
+duration, viseme/word/pause counts and any normalization warnings. `cancel` and
+`barge-in` are safe controls; none of these commands can grant permissions.
 
 ## Host adapter contract
 
@@ -147,6 +173,10 @@ idle --start_listening--> listening --utterance_end / transcript_final--> thinki
 - The Host must supply adapter/grants via `configureVoiceRealtime` or
   `createVoiceRealtimeExtension`; the standard extension loader alone provides
   no device/network capability.
+- Speech timelines are deterministic text estimates, not phoneme alignment or
+  audio analysis. Hosts that need exact timing should supply `visemes`,
+  `words`, `pauses`, or an `audioEnvelope`; the timeline tool and runtime
+  normalize those values but never infer real audio timing.
 
 ## Tests
 
@@ -157,5 +187,5 @@ bun test
 
 Tests are offline and deterministic, covering state transitions, barge-in and
 cancellation (including stuck adapters), permission denial/expiry, malformed
-audio/transcript chunks, plan construction, manifest/locales and prompt-text
-grant-injection attempts.
+audio/transcript chunks, plan construction, speech timeline estimation and
+normalization, manifest/locales and prompt-text grant-injection attempts.

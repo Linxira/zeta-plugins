@@ -15,10 +15,13 @@
   "tool.remember.duplicate": "重复记忆已忽略。",
   "tool.promote.success": "已将一条已审核事实晋升到人设范围。",
   "tool.promote.noPersona": "当前会话未绑定人设范围，无法执行显式晋升。",
-  "command.help": "用法：/memory-layered status | search <query> | remember <L1-L4> <text> | review | promote <fact> | export | import <json> | prune | help",
+  "tool.extract.summary": "提取已应用：应用 {applied} 条，跳过 {skipped} 条。",
+  "tool.recall.summary": "已召回 {count} 条记忆（{tokens}/{maxTokens} 词元）。",
+  "command.help": "用法：/memory-layered status | search <query> | recall [query] | remember <L1-L4> <text> | review | promote <fact> | export | import <json> | prune | help",
   "command.invalidScope": "宿主范围绑定无效：{message}",
   "command.search.usage": "用法：/memory-layered search <query>",
   "command.search.empty": "没有匹配的记忆。",
+  "command.recall.empty": "没有可召回的记录。",
   "command.remember.usage": "用法：/memory-layered remember <L1-L4> <text>",
   "command.review.empty": "没有需要复核的记忆。",
   "command.promote.usage": "用法：/memory-layered promote <单行事实>",
@@ -64,5 +67,8 @@
   "reason.secret": "密钥和凭据不能晋升。",
   "reason.invalid-note": "审核备注无效。",
   "reason.no-persona-scope": "当前会话未绑定人设范围。",
-  "reason.invalid-request": "请求参数无效。"
+  "reason.invalid-request": "请求参数无效。",
+  "reason.extraction-unavailable": "宿主未提供提取用侧转，请直接传入提取对象。",
+  "reason.invalid-extraction": "提取输入格式无效。",
+  "reason.extraction-failed": "提取失败。"
 }

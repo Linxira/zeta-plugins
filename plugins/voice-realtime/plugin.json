@@ -1,7 +1,7 @@
 {
 	"id": "voice-realtime",
 	"name": "Voice Realtime",
-	"description": "Realtime voice-first conversation slice built on Zeta speech/dictation roles, with explicit Host grants for microphone, audio device and external send.",
+	"description": "Realtime voice-first conversation slice built on Zeta speech/dictation roles, with deterministic speech timelines for lip-sync and explicit Host grants for microphone, audio device and external send.",
 	"category": "voice",
 	"official": true
 }

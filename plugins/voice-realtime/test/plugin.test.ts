@@ -4,7 +4,9 @@ import * as path from "node:path";
 import voiceRealtimePlugin, {
 	COMMAND_NAME,
 	CONTROL_TOOL,
+	PLUGIN_TOOLS,
 	STATUS_TOOL,
+	TIMELINE_TOOL,
 	configureVoiceRealtime,
 	createVoiceRealtimeExtension,
 	getVoiceRealtimeHostConfig,
@@ -104,11 +106,13 @@ describe("voice-realtime manifest and locales", () => {
 			name?: string;
 			version?: string;
 			type?: string;
+			description?: string;
 			zeta?: { version?: string; extensions?: string[]; locales?: Record<string, string> };
 		}>("package.json");
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-voice-realtime");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
+		expect(pkg.description).toContain("timelines");
 		expect(pkg.zeta?.version).toBeTruthy();
 		expect(pkg.zeta?.extensions).toEqual(["./index.ts"]);
 		expect(pkg.zeta?.locales).toEqual({ en: "locales/en.json", zh: "locales/zh.json" });
@@ -118,10 +122,13 @@ describe("voice-realtime manifest and locales", () => {
 		for (const file of ["index.ts", "plugin.json", "README.md"]) {
 			expect(fs.existsSync(path.join(ROOT, file))).toBe(true);
 		}
-		const manifest = readJson<{ id?: string; category?: string; official?: boolean }>("plugin.json");
+		const manifest = readJson<{ id?: string; category?: string; official?: boolean; description?: string }>(
+			"plugin.json",
+		);
 		expect(manifest.id).toBe("voice-realtime");
 		expect(manifest.official).toBe(true);
 		expect(manifest.category).toBe("voice");
+		expect(manifest.description).toContain("timelines");
 	});
 
 	test("en and zh catalogues are key-identical, non-empty and keep placeholders", () => {
@@ -138,23 +145,84 @@ describe("voice-realtime manifest and locales", () => {
 			expect(enLocale[`permission.${permission}`]).toBeTruthy();
 			expect(zhLocale[`permission.${permission}`]).toBeTruthy();
 		}
+		for (const key of ["command.timeline", "timeline.estimated", "timeline.supplied"]) {
+			expect(enLocale[key]).toBeTruthy();
+			expect(zhLocale[key]).toBeTruthy();
+		}
 		const placeholders = (text: string): string[] =>
 			[...text.matchAll(/\{([a-z]+)\}/g)].map(match => match[1] ?? "").sort();
-		for (const key of ["command.status", "command.barge_in", "command.barge_in_unavailable", "command.unknown"]) {
+		for (const key of [
+			"command.status",
+			"command.barge_in",
+			"command.barge_in_unavailable",
+			"command.unknown",
+			"command.timeline",
+			"command.timeline.error",
+		]) {
 			expect(placeholders(enLocale[key] ?? "")).toEqual(placeholders(zhLocale[key] ?? ""));
 		}
 	});
 });
 
 describe("voice-realtime extension registration", () => {
-	test("default export registers the status tool, control tool and command", () => {
+	test("default export registers the status, timeline and control tools and the command", () => {
 		const { api, tools, commands } = fakeHost();
 		voiceRealtimePlugin(api);
-		expect([...tools.keys()].sort()).toEqual([CONTROL_TOOL, STATUS_TOOL].sort());
+		expect([...tools.keys()].sort()).toEqual(
+			[PLUGIN_TOOLS.control, PLUGIN_TOOLS.status, PLUGIN_TOOLS.timeline].sort(),
+		);
 		expect(commands.has(COMMAND_NAME)).toBe(true);
 		expect(tools.get(STATUS_TOOL)?.approval).toBe("read");
+		expect(tools.get(TIMELINE_TOOL)?.approval).toBe("read");
 		expect(tools.get(CONTROL_TOOL)?.approval).toBe("write");
 		expect(tools.get(CONTROL_TOOL)?.parameters?.properties).toHaveProperty("action");
+		expect(tools.get(TIMELINE_TOOL)?.parameters?.properties).toHaveProperty("text");
+	});
+
+	test("timeline tool returns a deterministic timeline without grants or model calls", async () => {
+		const { api, tools } = fakeHost();
+		createVoiceRealtimeExtension(api);
+		const timelineTool = tools.get(TIMELINE_TOOL)!;
+		const { ctx } = fakeContext();
+
+		const estimated = await timelineTool.execute("call-1", { text: "hello world" }, undefined, undefined, ctx);
+		expect(estimated.details).toMatchObject({
+			ok: true,
+			estimated: true,
+			warnings: [],
+			timeline: { text: "hello world", startMs: 0, durationMs: 550 },
+		});
+		const timeline = estimated.details.timeline as {
+			visemes?: Array<{ atMs: number; viseme: string }>;
+			words?: Array<{ text: string }>;
+		};
+		expect(timeline.visemes).toHaveLength(10);
+		expect(timeline.words?.map(word => word.text)).toEqual(["hello", "world"]);
+
+		const supplied = await timelineTool.execute(
+			"call-2",
+			{ text: "hello", startMs: 100, durationMs: 1200, visemes: [{ atMs: 5000, viseme: "aa" }] },
+			undefined,
+			undefined,
+			ctx,
+		);
+		expect(supplied.details).toMatchObject({
+			ok: true,
+			estimated: false,
+			timeline: {
+				text: "hello",
+				startMs: 100,
+				durationMs: 1200,
+				visemes: [{ atMs: 1300, viseme: "aa" }],
+			},
+		});
+
+		const invalid = await timelineTool.execute("call-3", {}, undefined, undefined, ctx);
+		expect(invalid.details).toMatchObject({
+			ok: false,
+			reason: "invalid_text",
+			errors: ["text must be a string"],
+		});
 	});
 
 	test("status and control tools drive the full voice flow through the Host adapter", async () => {
@@ -219,6 +287,7 @@ describe("voice-realtime extension registration", () => {
 			chunks: 1,
 			bytes: 4,
 			state: { state: "idle" },
+			timeline: { text: "hi back", startMs: 0, durationMs: 330 },
 		});
 		expect(calls.synthesize).toHaveLength(1);
 		expect(calls.synthesize[0]?.plan).toMatchObject({
@@ -371,8 +440,18 @@ describe("voice-realtime slash command", () => {
 		});
 		await command.handler("bogus", english.ctx);
 		expect(english.notifications.at(-1)).toEqual({
-			message: 'Unknown voice-realtime action "bogus". Use: status, cancel, barge-in.',
+			message: 'Unknown voice-realtime action "bogus". Use: status, timeline, cancel, barge-in.',
 			level: "warning",
+		});
+		await command.handler("timeline", english.ctx);
+		expect(english.notifications.at(-1)).toEqual({
+			message: "Usage: /voice-realtime timeline <text>",
+			level: "warning",
+		});
+		await command.handler("timeline hello world", english.ctx);
+		expect(english.notifications.at(-1)).toEqual({
+			message: "Timeline: 550 ms (estimated from text); visemes 10, words 2, pauses 0.",
+			level: "info",
 		});
 
 		const chinese = fakeContext({ locale: zhLocale });
@@ -380,6 +459,11 @@ describe("voice-realtime slash command", () => {
 		expect(chinese.notifications.at(-1)?.message).toBe(
 			"语音：空闲 | 适配器：已配置 | 已授权：无 | 未授权：麦克风, 音频设备, 外部发送 | 角色：speech=@speech (local/tts-local), dictation=@dictation (openai/stt-remote, 外部)",
 		);
+		await command.handler("timeline 你好", chinese.ctx);
+		expect(chinese.notifications.at(-1)).toEqual({
+			message: "时间轴：340 毫秒（由文本估算）；口型 2 个、词 2 个、停顿 0 个。",
+			level: "info",
+		});
 	});
 
 	test("configureVoiceRealtime dynamically supplies the adapter and grants to the default factory", async () => {

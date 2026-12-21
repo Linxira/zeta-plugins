@@ -161,7 +161,7 @@ describe("manifest, locales, and page", () => {
 
 	test("package manifest is a self-contained Zeta plugin", () => {
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-bilibili-live");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
 		expect(pkg.zeta?.version).toBe("1.0.0");
 		expect(pkg.zeta?.extensions).toEqual(["./index.ts"]);

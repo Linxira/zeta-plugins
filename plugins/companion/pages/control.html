@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+		/>
+		<title>Companion performance control</title>
+		<style>
+			:root {
+				color-scheme: dark;
+				--bg: #0b0e14;
+				--panel: #121722;
+				--panel-2: #171e2b;
+				--border: #253044;
+				--text: #e5e9f2;
+				--muted: #96a2b8;
+				--accent: #7aa2f7;
+				--accent-2: #9ece6a;
+				--bad: #f7768e;
+			}
+			* {
+				box-sizing: border-box;
+			}
+			html,
+			body {
+				margin: 0;
+				min-height: 100%;
+				background: var(--bg);
+				color: var(--text);
+				font: 13px/1.5 system-ui, "Segoe UI", sans-serif;
+			}
+			header {
+				display: flex;
+				flex-wrap: wrap;
+				align-items: baseline;
+				gap: 10px;
+				padding: 14px 16px;
+				border-bottom: 1px solid var(--border);
+				background: var(--panel);
+			}
+			h1 {
+				margin: 0;
+				font-size: 15px;
+				font-weight: 600;
+			}
+			#status {
+				color: var(--muted);
+				font-size: 12px;
+			}
+			main {
+				display: grid;
+				grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+				gap: 14px;
+				padding: 14px;
+				align-items: start;
+			}
+			@media (max-width: 860px) {
+				main {
+					grid-template-columns: 1fr;
+				}
+			}
+			.panel {
+				background: var(--panel);
+				border: 1px solid var(--border);
+				border-radius: 9px;
+				padding: 14px;
+			}
+			h2 {
+				margin: 0 0 10px;
+				font-size: 11px;
+				font-weight: 700;
+				letter-spacing: 0.07em;
+				text-transform: uppercase;
+				color: var(--muted);
+			}
+			h2 + h2,
+			.field + h2 {
+				margin-top: 16px;
+			}
+			.field {
+				display: grid;
+				gap: 5px;
+				margin-bottom: 10px;
+			}
+			.field label,
+			.slider-row label {
+				color: var(--muted);
+				font-size: 12px;
+			}
+			.slider-row {
+				display: grid;
+				grid-template-columns: 92px minmax(0, 1fr) 48px;
+				align-items: center;
+				gap: 8px;
+				margin-bottom: 7px;
+			}
+			.slider-row output {
+				text-align: right;
+				font-variant-numeric: tabular-nums;
+				color: var(--text);
+			}
+			select,
+			input[type="number"],
+			textarea,
+			button {
+				font: inherit;
+				color: var(--text);
+				background: var(--panel-2);
+				border: 1px solid var(--border);
+				border-radius: 6px;
+				padding: 6px 8px;
+			}
+			textarea {
+				resize: vertical;
+				min-height: 66px;
+			}
+			input[type="range"] {
+				width: 100%;
+				accent-color: var(--accent);
+			}
+			.buttons {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 7px;
+				margin-top: 12px;
+			}
+			button {
+				cursor: pointer;
+				min-width: 72px;
+			}
+			button:hover {
+				border-color: var(--accent);
+			}
+			button.primary {
+				background: #223252;
+				border-color: #3d5f9e;
+			}
+			.preview-wrap {
+				display: flex;
+				gap: 14px;
+				align-items: flex-start;
+				flex-wrap: wrap;
+				margin-bottom: 12px;
+			}
+			#preview {
+				width: 220px;
+				max-width: 100%;
+				aspect-ratio: 320 / 420;
+				border: 1px solid var(--border);
+				border-radius: 8px;
+				background: radial-gradient(circle at 50% 34%, #1b2436 0%, #101520 68%, #0c1018 100%);
+			}
+			#preview-caption {
+				flex: 1;
+				min-width: 180px;
+				margin: 0;
+				color: var(--muted);
+				font-size: 12px;
+			}
+			.json-grid {
+				display: grid;
+				grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+				gap: 10px;
+			}
+			.json-card h3 {
+				margin: 0 0 5px;
+				font-size: 11px;
+				letter-spacing: 0.05em;
+				text-transform: uppercase;
+				color: var(--muted);
+			}
+			pre {
+				margin: 0;
+				padding: 9px;
+				max-height: 330px;
+				overflow: auto;
+				background: #0c111a;
+				border: 1px solid var(--border);
+				border-radius: 6px;
+				font: 11px/1.45 ui-monospace, "Cascadia Code", Consolas, monospace;
+				color: #c6d3e8;
+				white-space: pre-wrap;
+				overflow-wrap: anywhere;
+			}
+			.badge {
+				display: inline-block;
+				padding: 1px 7px;
+				border: 1px solid var(--border);
+				border-radius: 999px;
+				color: var(--muted);
+				font-size: 11px;
+			}
+		</style>
+	</head>
+	<body>
+		<header>
+			<h1>Companion performance control</h1>
+			<span class="badge">preview shell · not a Live2D/VRM renderer</span>
+			<span id="status">Checking host bridge…</span>
+		</header>
+		<main>
+			<section class="panel" aria-label="Performance controls">
+				<h2>Emotion</h2>
+				<div class="slider-row">
+					<label for="emotion-valence">Valence</label>
+					<input id="emotion-valence" type="range" min="-1" max="1" step="0.05" value="0" />
+					<output id="emotion-valence-value">0.00</output>
+				</div>
+				<div class="slider-row">
+					<label for="emotion-arousal">Arousal</label>
+					<input id="emotion-arousal" type="range" min="-1" max="1" step="0.05" value="0" />
+					<output id="emotion-arousal-value">0.00</output>
+				</div>
+				<div class="slider-row">
+					<label for="emotion-affinity">Affinity</label>
+					<input id="emotion-affinity" type="range" min="-1" max="1" step="0.05" value="0" />
+					<output id="emotion-affinity-value">0.00</output>
+				</div>
+				<div class="slider-row">
+					<label for="emotion-dominance">Dominance</label>
+					<input id="emotion-dominance" type="range" min="-1" max="1" step="0.05" value="0" />
+					<output id="emotion-dominance-value">0.00</output>
+				</div>
+
+				<h2>Gaze and gesture</h2>
+				<div class="field">
+					<label for="gaze">Gaze target</label>
+					<select id="gaze">
+						<option value="camera">camera</option>
+						<option value="user" selected>user</option>
+						<option value="speaker">speaker</option>
+						<option value="thought">thought</option>
+						<option value="screen">screen</option>
+						<option value="left">left</option>
+						<option value="right">right</option>
+						<option value="none">none</option>
+					</select>
+				</div>
+				<div class="field">
+					<label for="gesture">Gesture</label>
+					<select id="gesture">
+						<option value="nod">nod</option>
+						<option value="head_tilt">head_tilt</option>
+						<option value="lean_in">lean_in</option>
+						<option value="lean_back">lean_back</option>
+						<option value="shrug">shrug</option>
+						<option value="wave" selected>wave</option>
+						<option value="point">point</option>
+						<option value="think_pose">think_pose</option>
+						<option value="hand_to_chest">hand_to_chest</option>
+						<option value="brow_flash">brow_flash</option>
+					</select>
+				</div>
+
+				<h2>Speech</h2>
+				<div class="field">
+					<label for="speech-text">Text</label>
+					<textarea id="speech-text" rows="3" placeholder="Hello from the companion stage."></textarea>
+				</div>
+				<div class="field">
+					<label for="speech-duration">Duration (ms, blank = deterministic estimate)</label>
+					<input id="speech-duration" type="number" min="1" max="30000" step="1" placeholder="auto" />
+				</div>
+
+				<h2>Adapter</h2>
+				<div class="field">
+					<label for="profile">Renderer profile</label>
+					<select id="profile">
+						<option value="" selected>both adapters (default)</option>
+						<option value="live2d">Live2D only</option>
+						<option value="vrm">VRM only</option>
+					</select>
+				</div>
+
+				<div class="buttons">
+					<button id="speak" class="primary" type="button">Speak</button>
+					<button id="tick" type="button">Tick</button>
+					<button id="stop" type="button">Stop</button>
+					<button id="reset" type="button">Reset</button>
+				</div>
+			</section>
+
+			<section class="panel" aria-label="Performance preview and adapter output">
+				<h2>Preview</h2>
+				<div class="preview-wrap">
+					<canvas id="preview" width="320" height="420" role="img" aria-label="Schematic performance preview"></canvas>
+					<p id="preview-caption">
+						Renderer-neutral preview only. The host renderer consumes the frame and adapter JSON; this page
+						never loads a Live2D or VRM model.
+					</p>
+				</div>
+				<div class="json-grid">
+					<div class="json-card">
+						<h3>Frame</h3>
+						<pre id="frame-json">Waiting for a frame…</pre>
+					</div>
+					<div class="json-card">
+						<h3>Live2D</h3>
+						<pre id="live2d-json">Waiting for adapter output…</pre>
+					</div>
+					<div class="json-card">
+						<h3>VRM</h3>
+						<pre id="vrm-json">Waiting for adapter output…</pre>
+					</div>
+				</div>
+			</section>
+		</main>
+		<script>
+			(function () {
+				"use strict";
+
+				var VISEME_IDS = ["sil", "aa", "ih", "ou", "ee", "oh"];
+				var GAZE_ANCHORS = {
+					camera: { x: 0, y: -0.04, yaw: 0, pitch: 1 },
+					user: { x: 0, y: 0, yaw: 0, pitch: 0 },
+					speaker: { x: 0.02, y: -0.02, yaw: 0.5, pitch: 0.4 },
+					thought: { x: -0.42, y: 0.42, yaw: -5, pitch: 7 },
+					screen: { x: 0.28, y: -0.32, yaw: 4, pitch: -7 },
+					left: { x: -0.7, y: 0.02, yaw: -16, pitch: 0 },
+					right: { x: 0.7, y: 0.02, yaw: 16, pitch: 0 },
+					none: { x: 0, y: 0, yaw: 0, pitch: 0 }
+				};
+
+				function byId(id) {
+					return document.getElementById(id);
+				}
+
+				var statusEl = byId("status");
+				var canvas = byId("preview");
+				var ctx = canvas.getContext("2d");
+				var frameJson = byId("frame-json");
+				var live2dJson = byId("live2d-json");
+				var vrmJson = byId("vrm-json");
+				var textInput = byId("speech-text");
+				var durationInput = byId("speech-duration");
+				var gazeSelect = byId("gaze");
+				var gestureSelect = byId("gesture");
+				var profileSelect = byId("profile");
+				var sliders = {
+					valence: byId("emotion-valence"),
+					arousal: byId("emotion-arousal"),
+					affinity: byId("emotion-affinity"),
+					dominance: byId("emotion-dominance")
+				};
+
+				var state = {
+					frame: null,
+					live: false,
+					busy: false,
+					demo: {
+						time: 0,
+						speaking: false,
+						speakUntil: 0,
+						emotion: { valence: 0, arousal: 0, affinity: 0, dominance: 0 },
+						gaze: "user",
+						gesture: null,
+						gestureAt: -100000
+					}
+				};
+
+				function number(value, fallback) {
+					return typeof value === "number" && isFinite(value) ? value : fallback;
+				}
+
+				function clamp(value, min, max) {
+					return value < min ? min : value > max ? max : value;
+				}
+
+				function round(value, digits) {
+					var factor = Math.pow(10, digits);
+					return Math.round(value * factor) / factor;
+				}
+
+				function format(value) {
+					return (Math.round(value * 100) / 100).toFixed(2);
+				}
+
+				function setStatus(message) {
+					statusEl.textContent = message;
+				}
+
+				function getBridge() {
+					var api = window.__zetaPage;
+					if (api && typeof api.callTool === "function") return api;
+					return null;
+				}
+
+				function unwrapResult(result) {
+					if (!result || typeof result !== "object") return null;
+					if (result.details && typeof result.details === "object") return result.details;
+					if (Array.isArray(result.content)) {
+						for (var index = 0; index < result.content.length; index += 1) {
+							var block = result.content[index];
+							if (block && block.type === "text" && typeof block.text === "string") {
+								try {
+									var parsed = JSON.parse(block.text);
+									if (parsed && typeof parsed === "object") return parsed;
+								} catch (error) {
+									// Try the next content block.
+								}
+							}
+						}
+					}
+					return result;
+				}
+
+				function readEmotion() {
+					return {
+						valence: clamp(parseFloat(sliders.valence.value) || 0, -1, 1),
+						arousal: clamp(parseFloat(sliders.arousal.value) || 0, -1, 1),
+						affinity: clamp(parseFloat(sliders.affinity.value) || 0, -1, 1),
+						dominance: clamp(parseFloat(sliders.dominance.value) || 0, -1, 1)
+					};
+				}
+
+				function updateEmotionOutputs() {
+					for (var key in sliders) {
+						var output = byId("emotion-" + key + "-value");
+						if (output) output.textContent = format(parseFloat(sliders[key].value) || 0);
+					}
+				}
+
+				function withProfile(payload) {
+					var profile = profileSelect.value;
+					if (profile) payload.profile = profile;
+					return payload;
+				}
+
+				function visemeWeights(viseme) {
+					var weights = { sil: 0, aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+					if (viseme === "sil") weights.sil = 1;
+					else weights[viseme] = 1;
+					return weights;
+				}
+
+				function blinkAt(timeMs) {
+					var phase = timeMs % 3600;
+					if (phase >= 130) return 1;
+					return Math.abs(Math.cos((phase / 130) * Math.PI));
+				}
+
+				function emotionTarget(emotion) {
+					if (emotion.valence > 0.22) return "happy";
+					if (emotion.valence < -0.22) return "sad";
+					if (emotion.arousal > 0.5) return "surprised";
+					return "neutral";
+				}
+
+				function demoFrame() {
+					var demo = state.demo;
+					var anchor = GAZE_ANCHORS[demo.gaze] || GAZE_ANCHORS.user;
+					var target = emotionTarget(demo.emotion);
+					var intensity = clamp(
+						Math.max(Math.abs(demo.emotion.valence), Math.abs(demo.emotion.arousal)),
+						0,
+						1
+					);
+					var viseme = demo.speaking
+						? VISEME_IDS[1 + (Math.floor(demo.time / 170) % (VISEME_IDS.length - 1))]
+						: "sil";
+					var mouthOpen = demo.speaking ? 0.36 + 0.25 * Math.sin(demo.time / 110) : 0;
+					var gesture = null;
+					var gestureElapsed = demo.time - demo.gestureAt;
+					if (demo.gesture && gestureElapsed >= 0 && gestureElapsed < 1500) {
+						var progress = gestureElapsed / 1500;
+						gesture = {
+							id: demo.gesture,
+							phase: progress < 0.25 ? "anticipation" : progress < 0.6 ? "stroke" : "release",
+							progress: progress,
+							weight: Math.sin(Math.PI * progress),
+							params: {}
+						};
+					}
+					return {
+						timeMs: demo.time,
+						deltaMs: 16.7,
+						expression: {
+							target: target,
+							intensity: intensity,
+							weights: { neutral: 1 - intensity, happy: target === "happy" ? intensity : 0, sad: target === "sad" ? intensity : 0 },
+							micro: {
+								brow: 0.1 + demo.emotion.arousal * 0.3,
+								cheek: 0.1 + demo.emotion.affinity * 0.3,
+								eyeSquint: 0.05 + demo.emotion.valence * 0.1,
+								mouthAsymmetry: demo.emotion.dominance * 0.15
+							}
+						},
+						gaze: {
+							target: demo.gaze,
+							eyeX: anchor.x,
+							eyeY: anchor.y,
+							headYaw: anchor.yaw,
+							headPitch: anchor.pitch,
+							headRoll: anchor.x * 4,
+							neckYaw: anchor.yaw * 0.35,
+							neckPitch: anchor.pitch * 0.35,
+							blink: blinkAt(demo.time)
+						},
+						body: {
+							breath: Math.sin(demo.time / 2400) * 0.5,
+							swayX: Math.sin(demo.time / 2400) * 0.2,
+							swayY: Math.sin(demo.time / 3000) * 0.05,
+							lean: Math.sin(demo.time / 4100) * 0.1,
+							shoulderL: 0.1,
+							shoulderR: 0.1,
+							chest: 0.5 + 0.5 * Math.sin(demo.time / 2300)
+						},
+						mouth: {
+							active: demo.speaking,
+							timeMs: demo.time,
+							progress: demo.speaking
+								? clamp(demo.time / Math.max(1, demo.speakUntil), 0, 1)
+								: 0,
+							viseme: viseme,
+							visemeWeights: visemeWeights(viseme),
+							mouthOpen: Math.max(0, mouthOpen),
+							mouthForm: Math.sin(demo.time / 1700) * 0.2,
+							jaw: Math.max(0, mouthOpen) * 0.7,
+							emphasis: demo.speaking ? 0.2 : 0,
+							pause: false,
+							sentenceEnd: false
+						},
+						gesture: gesture
+					};
+				}
+
+				function demoTick(deltaMs) {
+					var demo = state.demo;
+					demo.time += Math.max(0, number(deltaMs, 0));
+					if (demo.speaking && demo.time >= demo.speakUntil) demo.speaking = false;
+					state.frame = demoFrame();
+					return state.frame;
+				}
+
+				function demoLive2d(frame) {
+					return {
+						parameters: {
+							ParamAngleX: round(frame.gaze.headYaw * 2, 2),
+							ParamAngleY: round(frame.gaze.headPitch * 2, 2),
+							ParamAngleZ: round(frame.gaze.headRoll, 2),
+							ParamBodyAngleX: round(frame.body.swayX * 10, 2),
+							ParamEyeLOpen: round(frame.gaze.blink, 3),
+							ParamEyeROpen: round(frame.gaze.blink, 3),
+							ParamMouthOpenY: round(frame.mouth.mouthOpen, 3),
+							ParamMouthForm: round(frame.mouth.mouthForm, 3),
+							ParamBrowLY: round(frame.expression.micro.brow, 3),
+							ParamBreath: round(frame.body.breath * 0.5, 3)
+						}
+					};
+				}
+
+				function demoVrm(frame) {
+					var expressions = {};
+					expressions[frame.expression.target] = round(frame.expression.intensity, 3);
+					return {
+						expressions: expressions,
+						visemes: {
+							sil: round(frame.mouth.visemeWeights.sil, 3),
+							aa: round(frame.mouth.visemeWeights.aa, 3),
+							ih: round(frame.mouth.visemeWeights.ih, 3),
+							ou: round(frame.mouth.visemeWeights.ou, 3),
+							ee: round(frame.mouth.visemeWeights.ee, 3),
+							oh: round(frame.mouth.visemeWeights.oh, 3)
+						},
+						bones: {
+							head: {
+								x: round(frame.gaze.headPitch, 2),
+								y: round(frame.gaze.headYaw, 2),
+								z: round(frame.gaze.headRoll, 2)
+							},
+							spine: { x: round(frame.body.lean * 5, 2), y: 0, z: 0 }
+						},
+						lookAt: frame.gaze.target === "none" ? null : { x: frame.gaze.eyeX, y: 1.4, z: 1.2 }
+					};
+				}
+
+				function demoDetails(action) {
+					var frame = state.frame || demoTick(0);
+					return {
+						ok: true,
+						action: action,
+						frame: frame,
+						live2d: demoLive2d(frame),
+						vrm: demoVrm(frame),
+						state: {
+							speaking: state.demo.speaking,
+							emotion: state.demo.emotion,
+							gaze: state.demo.gaze,
+							frame: frame
+						}
+					};
+				}
+
+				function applyDetails(details, origin) {
+					if (!details || typeof details !== "object") return false;
+					if (details.ok === false) {
+						showRejection(details);
+						return true;
+					}
+					if (!details.frame || typeof details.frame !== "object") return false;
+					state.frame = details.frame;
+					frameJson.textContent = JSON.stringify(details.frame, null, 2);
+					live2dJson.textContent = details.live2d
+						? JSON.stringify(details.live2d, null, 2)
+						: "Not returned for this profile.";
+					vrmJson.textContent = details.vrm
+						? JSON.stringify(details.vrm, null, 2)
+						: "Not returned for this profile.";
+					if (origin === "live") state.live = true;
+					drawPreview(details.frame);
+					setStatus(
+						(origin === "live" ? "Live host frame" : "Demo frame") +
+							" · " +
+							String(details.action || "frame") +
+							" · t=" +
+							Math.round(number(details.frame.timeMs, 0)) +
+							" ms"
+					);
+					return true;
+				}
+
+				function showRejection(details) {
+					var code = typeof details.code === "string" ? details.code : "invalid_input";
+					var message = typeof details.message === "string" ? details.message : "invalid request";
+					frameJson.textContent = JSON.stringify(details, null, 2);
+					live2dJson.textContent = "—";
+					vrmJson.textContent = "—";
+					setStatus("Tool rejected (" + code + "): " + message);
+				}
+
+				function applyDemoPayload(payload) {
+					var demo = state.demo;
+					var action = payload.action;
+					if (action === "speak") {
+						demo.time = 0;
+						demo.speaking = true;
+						var text = typeof payload.text === "string" ? payload.text : "";
+						demo.speakUntil =
+							typeof payload.durationMs === "number" && payload.durationMs > 0
+								? payload.durationMs
+								: Math.max(450, Math.round(240 + text.length * 64));
+						demoTick(0);
+					} else if (action === "stop") {
+						demo.speaking = false;
+						demo.speakUntil = 0;
+						demoTick(0);
+					} else if (action === "reset") {
+						demo.time = 0;
+						demo.speaking = false;
+						demo.speakUntil = 0;
+						demo.emotion = { valence: 0, arousal: 0, affinity: 0, dominance: 0 };
+						demo.gaze = "user";
+						demo.gesture = null;
+						demo.gestureAt = -100000;
+						for (var key in sliders) sliders[key].value = "0";
+						gazeSelect.value = "user";
+						updateEmotionOutputs();
+						demoTick(0);
+					} else if (action === "emotion") {
+						demo.emotion = payload.emotion || demo.emotion;
+						demoTick(0);
+					} else if (action === "gaze") {
+						demo.gaze = payload.gaze || demo.gaze;
+						demoTick(0);
+					} else if (action === "gesture") {
+						demo.gesture = payload.gesture ? payload.gesture.id : null;
+						demo.gestureAt = demo.time;
+						demoTick(0);
+					} else {
+						demoTick(number(payload.deltaMs, 16.7));
+					}
+					state.live = false;
+					applyDetails(demoDetails(action), "demo");
+				}
+
+				async function callPerformance(payload) {
+					if (state.busy) return;
+					state.busy = true;
+					try {
+						var bridge = getBridge();
+						if (!bridge) {
+							applyDemoPayload(payload);
+							setStatus("Demo mode · host bridge unavailable · local deterministic frame");
+							return;
+						}
+						var result = await bridge.callTool("companion_performance", payload);
+						var details = unwrapResult(result);
+						if (!applyDetails(details, "live")) {
+							applyDemoPayload(payload);
+							setStatus("Host returned no frame · demo frame shown");
+						}
+					} catch (error) {
+						applyDemoPayload(payload);
+						setStatus("Host bridge call failed · demo frame shown");
+					} finally {
+						state.busy = false;
+					}
+				}
+
+				function drawPreview(frame) {
+					if (!ctx || !frame) return;
+					var dpr = clamp(number(window.devicePixelRatio, 1), 1, 3);
+					var width = 320;
+					var height = 420;
+					if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+						canvas.width = Math.round(width * dpr);
+						canvas.height = Math.round(height * dpr);
+					}
+					ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+					ctx.clearRect(0, 0, width, height);
+
+					var gaze = frame.gaze || {};
+					var body = frame.body || {};
+					var mouth = frame.mouth || {};
+					var micro = (frame.expression && frame.expression.micro) || {};
+					var yaw = clamp(number(gaze.headYaw, 0) / 18, -1, 1);
+					var pitch = clamp(number(gaze.headPitch, 0) / 18, -1, 1);
+					var roll = (clamp(number(gaze.headRoll, 0), -30, 30) * Math.PI) / 180;
+					var blink = clamp(number(gaze.blink, 1), 0, 1);
+					var swayX = clamp(number(body.swayX, 0), -1, 1);
+					var mouthOpen = clamp(number(mouth.mouthOpen, 0), 0, 1);
+					var mouthForm = clamp(number(mouth.mouthForm, 0), -1, 1);
+					var brow = clamp(number(micro.brow, 0), -1, 1);
+					var gesture = frame.gesture && isRecord(frame.gesture) ? frame.gesture : null;
+
+					ctx.save();
+					ctx.translate(160 + swayX * 10, 0);
+
+					ctx.fillStyle = "#36435c";
+					ctx.beginPath();
+					ctx.moveTo(-88, 420);
+					ctx.bezierCurveTo(-92, 300, -64, 260, 0, 258);
+					ctx.bezierCurveTo(64, 260, 92, 300, 88, 420);
+					ctx.closePath();
+					ctx.fill();
+
+					if (gesture && number(gesture.weight, 0) > 0.02 && gesture.id === "wave") {
+						ctx.strokeStyle = "#f0cfb6";
+						ctx.lineWidth = 15;
+						ctx.lineCap = "round";
+						ctx.beginPath();
+						ctx.moveTo(70, 322);
+						ctx.quadraticCurveTo(88, 278, 94, 236);
+						ctx.stroke();
+						ctx.fillStyle = "#f0cfb6";
+						ctx.beginPath();
+						ctx.arc(94, 232, 11, 0, Math.PI * 2);
+						ctx.fill();
+					}
+
+					ctx.save();
+					ctx.translate(-swayX * 6 + yaw * 5, 170 - pitch * 4);
+					ctx.rotate(roll);
+
+					ctx.fillStyle = "#e7c4aa";
+					ctx.fillRect(-14, 76, 28, 42);
+					ctx.fillStyle = "#f3d6c0";
+					ctx.beginPath();
+					ctx.ellipse(0, 0, 69, 82, 0, 0, Math.PI * 2);
+					ctx.fill();
+
+					ctx.fillStyle = "#3a3348";
+					ctx.beginPath();
+					ctx.moveTo(-70, -8);
+					ctx.bezierCurveTo(-76, -76, -38, -102, 0, -102);
+					ctx.bezierCurveTo(38, -102, 76, -76, 70, -8);
+					ctx.bezierCurveTo(58, -54, 36, -70, 0, -72);
+					ctx.bezierCurveTo(-36, -70, -58, -54, -70, -8);
+					ctx.closePath();
+					ctx.fill();
+
+					var fx = yaw * 11;
+					var fy = -pitch * 8;
+					var browLift = -brow * 8;
+					ctx.strokeStyle = "#4b3a44";
+					ctx.lineWidth = 4;
+					ctx.lineCap = "round";
+					ctx.beginPath();
+					ctx.moveTo(-36 + fx, -34 + fy + browLift);
+					ctx.lineTo(-12 + fx, -38 + fy + browLift);
+					ctx.moveTo(12 + fx, -38 + fy + browLift);
+					ctx.lineTo(36 + fx, -34 + fy + browLift);
+					ctx.stroke();
+
+					var eyeHeight = Math.max(1.4, 15 * blink);
+					for (var side = -1; side <= 1; side += 2) {
+						var ex = side * 25 + fx;
+						ctx.fillStyle = "#fbf7f3";
+						ctx.beginPath();
+						ctx.ellipse(ex, -8 + fy, 12, eyeHeight, 0, 0, Math.PI * 2);
+						ctx.fill();
+						if (blink >= 0.14) {
+							ctx.fillStyle = "#313a52";
+							ctx.beginPath();
+							ctx.ellipse(
+								ex + clamp(number(gaze.eyeX, 0), -1, 1) * 3.8,
+								-8 + fy - clamp(number(gaze.eyeY, 0), -1, 1) * 2.8,
+								5,
+								Math.min(7, eyeHeight * 0.7),
+								0,
+								0,
+								Math.PI * 2
+							);
+							ctx.fill();
+						}
+					}
+
+					ctx.strokeStyle = "rgba(166, 107, 88, 0.55)";
+					ctx.lineWidth = 2;
+					ctx.beginPath();
+					ctx.moveTo(0 + fx, 12 + fy);
+					ctx.lineTo(-2 + fx, 21 + fy);
+					ctx.stroke();
+
+					var mouthWidth = clamp(27 + mouthForm * 8, 15, 42);
+					var mouthHeight = clamp(2.5 + mouthOpen * 20, 2.5, 28);
+					ctx.fillStyle = "#8d3f4c";
+					ctx.beginPath();
+					ctx.ellipse(fx * 0.6, 48 + fy * 0.6, mouthWidth / 2, mouthHeight / 2, 0, 0, Math.PI * 2);
+					ctx.fill();
+
+					ctx.restore();
+					ctx.restore();
+				}
+
+				function isRecord(value) {
+					return value !== null && typeof value === "object";
+				}
+
+				function sendEmotion() {
+					updateEmotionOutputs();
+					callPerformance(withProfile({ action: "emotion", emotion: readEmotion() }));
+				}
+
+				for (var key in sliders) {
+					(function (slider) {
+						slider.addEventListener("input", updateEmotionOutputs);
+						slider.addEventListener("change", sendEmotion);
+					})(sliders[key]);
+				}
+
+				gazeSelect.addEventListener("change", function () {
+					callPerformance(withProfile({ action: "gaze", gaze: gazeSelect.value }));
+				});
+
+				gestureSelect.addEventListener("change", function () {
+					callPerformance(
+						withProfile({ action: "gesture", gesture: { id: gestureSelect.value, intensity: 1 } })
+					);
+				});
+
+				profileSelect.addEventListener("change", function () {
+					callPerformance(withProfile({ action: "frame", deltaMs: 16.7 }));
+				});
+
+				byId("speak").addEventListener("click", function () {
+					var text = textInput.value.trim();
+					if (!text) {
+						setStatus("Enter speech text first.");
+						return;
+					}
+					var payload = withProfile({ action: "speak", text: text });
+					var rawDuration = durationInput.value.trim();
+					if (rawDuration) {
+						var duration = Number(rawDuration);
+						if (isFinite(duration) && duration > 0) payload.durationMs = duration;
+					}
+					callPerformance(payload);
+				});
+
+				byId("tick").addEventListener("click", function () {
+					callPerformance(withProfile({ action: "frame", deltaMs: 16.7 }));
+				});
+
+				byId("stop").addEventListener("click", function () {
+					callPerformance(withProfile({ action: "stop", deltaMs: 0 }));
+				});
+
+				byId("reset").addEventListener("click", function () {
+					callPerformance(withProfile({ action: "reset" }));
+				});
+
+				function connect() {
+					if (state.live || state.busy) return;
+					if (!getBridge()) {
+						applyDemoPayload({ action: "frame", deltaMs: 0 });
+						setStatus("Demo mode · host bridge unavailable · local deterministic frame");
+						return;
+					}
+					callPerformance(withProfile({ action: "frame", deltaMs: 16.7 }));
+				}
+
+				state.frame = demoFrame();
+				drawPreview(state.frame);
+				updateEmotionOutputs();
+				connect();
+				window.addEventListener("load", connect);
+				for (var delayIndex = 0; delayIndex < 2; delayIndex += 1) {
+					window.setTimeout(connect, delayIndex === 0 ? 300 : 1000);
+				}
+			})();
+		</script>
+	</body>
+</html>

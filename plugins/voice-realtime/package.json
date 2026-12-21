@@ -1,7 +1,7 @@
 {
 	"name": "@linxiraos/zeta-plugin-voice-realtime",
-	"version": "0.1.0",
-	"description": "Realtime voice-first conversation primitives for Zeta: session state model, transcript/audio chunk normalization, speech/dictation role request planning, explicit Host-grant checks and barge-in cancellation.",
+	"version": "0.0.1",
+	"description": "Realtime voice-first conversation primitives for Zeta: session state model, transcript/audio chunk normalization, deterministic speech timelines for lip-sync, speech/dictation role request planning, explicit Host-grant checks and barge-in cancellation.",
 	"type": "module",
 	"license": "MIT",
 	"zeta": {

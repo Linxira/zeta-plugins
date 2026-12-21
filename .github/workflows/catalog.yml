@@ -36,6 +36,8 @@ jobs:
         run: bun run check
       - name: Test plugins
         run: bun test plugins
+      - name: Test page server
+        run: bun run test:pages
       - name: Build catalog database and release assets
         run: bun scripts/package-plugins.ts --out dist/catalog --tag plugin-db-latest --ref main
       - name: Upload workflow artifact

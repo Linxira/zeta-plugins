@@ -36,6 +36,11 @@ import {
 	type VoiceEffect,
 	type VoiceSessionState,
 } from "./session.ts";
+import {
+	MIN_ESTIMATED_DURATION_MS,
+	type SpeechTimeline,
+	buildSpeechTimeline,
+} from "./timeline.ts";
 
 export interface RuntimeEnv {
 	/** Caller abort signal (for example the extension tool call signal). */
@@ -48,6 +53,12 @@ export interface RuntimeEnv {
 	voice?: string;
 	speed?: number;
 	prompt?: string;
+	/**
+	 * Optional pre-computed speech timeline (normalized like timeline tool
+	 * input). When omitted or invalid, `speak` builds a deterministic estimate
+	 * from the spoken text.
+	 */
+	timeline?: unknown;
 }
 
 export interface IngestTranscriptOptions {
@@ -75,7 +86,11 @@ export type VoiceOperationResult<T extends object = Record<never, never>> =
 export type StartListeningResult = VoiceOperationResult<{ turnId: number }>;
 export type IngestTranscriptResult = VoiceOperationResult<{ transcript: NormalizedTranscript }>;
 export type TranscribeResult = VoiceOperationResult<{ transcript: NormalizedTranscript }>;
-export type SpeakResult = VoiceOperationResult<{ chunks: number; bytes: number }>;
+export type SpeakResult = VoiceOperationResult<{
+	chunks: number;
+	bytes: number;
+	timeline: SpeechTimeline;
+}>;
 export type BargeInResult = VoiceOperationResult<{
 	interrupted: boolean;
 	turnId: number;
@@ -296,6 +311,16 @@ function normalizeMetadata(
 		output[key] = entry;
 	}
 	return { ok: true, metadata: Object.keys(output).length > 0 ? output : undefined };
+}
+
+function timelineFor(text: string, env: RuntimeEnv, speed: number | undefined): SpeechTimeline {
+	const supplied = env.timeline;
+	if (supplied !== null && typeof supplied === "object" && !Array.isArray(supplied)) {
+		const built = buildSpeechTimeline({ text, ...(supplied as Record<string, unknown>) });
+		if (built.ok) return built.timeline;
+	}
+	const derived = buildSpeechTimeline({ text, speed });
+	return derived.ok ? derived.timeline : { text, startMs: 0, durationMs: MIN_ESTIMATED_DURATION_MS };
 }
 
 function roleStatus(role: SpeechRoleName, resolution: RoleResolution): RoleStatus {
@@ -710,6 +735,7 @@ export class VoiceRealtimeRuntime {
 				this.snapshot(),
 			);
 		}
+		const timeline = timelineFor(plan.text, env, plan.speed);
 
 		const transition = transitionVoiceState(this.state, { type: "response_ready" });
 		if (!transition.ok) {
@@ -771,7 +797,7 @@ export class VoiceRealtimeRuntime {
 			const finish = transitionVoiceState(this.state, { type: "speech_finished" });
 			this.state = finish.state;
 			await this.applyEffects(finish.effects, adapter, "cancel");
-			return { ok: true, state: this.snapshot(), chunks, bytes };
+			return { ok: true, state: this.snapshot(), chunks, bytes, timeline };
 		} catch (error) {
 			if (this.speech === operation) this.speech = undefined;
 			if (iterator && typeof iterator.return === "function") {

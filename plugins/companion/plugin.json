@@ -1,7 +1,7 @@
 {
 	"id": "companion",
 	"name": "Companion",
-	"description": "Unified companion state for LEVEL 2D (Live2D-style), LEVEL 3D (VRM-style), and desktop-pet modes. Declares whitelisted expressions, motions, and actions; exposes user-provided asset slots; renders no external assets and downloads nothing.",
+	"description": "Unified companion state for LEVEL 2D (Live2D), LEVEL 3D (VRM), and desktop-pet modes. Adds a deterministic performance director (breath, blink, gaze, visemes, gestures) with Live2D and VRM adapters, a transparent OBS-safe stage shell, a calibration/control page, and a preview page; declares whitelisted expressions, motions, and actions; exposes user-provided asset slots; renders no external assets and downloads nothing.",
 	"category": "companion",
 	"official": true,
 	"ui": {
@@ -15,6 +15,18 @@
 			},
 			{
 				"id": "stage",
+				"title": "Companion Stage",
+				"kind": "html",
+				"entry": "pages/stage.html"
+			},
+			{
+				"id": "control",
+				"title": "Companion Control",
+				"kind": "html",
+				"entry": "pages/control.html"
+			},
+			{
+				"id": "preview",
 				"title": "Companion Preview",
 				"kind": "html",
 				"entry": "pages/companion.html"

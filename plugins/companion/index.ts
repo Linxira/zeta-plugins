@@ -2,10 +2,13 @@
  * Companion — unified 2D (Live2D-style), 3D (VRM-style), and desktop-pet state plugin.
  *
  * Layers:
- *   - behaviour: four tools (`companion_state`, `companion_mode`, `companion_action`,
- *     `companion_assets`) and the `/companion` command.
- *   - declarative panels (`plugin.json`): a list of status rows and an html preview page.
- *   - web page (`pages/companion.html`): self-contained 2D/3D/pet preview, no external assets.
+ *   - behaviour: five tools (`companion_state`, `companion_mode`, `companion_action`,
+ *     `companion_assets`, `companion_performance`) and the `/companion` command.
+ *   - declarative panels (`plugin.json`): a list of status rows plus stage, control, and
+ *     preview html pages.
+ *   - web pages: `pages/stage.html` (transparent OBS-safe performance shell),
+ *     `pages/control.html` (calibration controls), and `pages/companion.html`
+ *     (2D/3D/pet preview). All are self-contained and render no external assets.
  *
  * Clean-room semantics only. The plugin never downloads, fetches, or reads model/animation
  * files: Live2D (2D), VRM (3D), and pet packs are user-provided through the asset-slot
@@ -23,16 +26,58 @@
  */
 
 import type { ExtensionAPI } from "@linxiraos/zeta";
+import {
+	VISEMES,
+	createPerformanceDirector,
+	estimateVisemes,
+	isEmotionId,
+	isGazeTarget,
+	isGestureId,
+	type EmotionState,
+	type GazeTarget,
+	type GestureRequest,
+	type PerformanceDirector,
+	type RendererProfile,
+	type SpeechTimeline,
+} from "./src/performance/index.ts";
+import { mapFrameToLive2D } from "./src/adapters/live2d.ts";
+import { mapFrameToVRM } from "./src/adapters/vrm.ts";
+
+export * from "./src/performance/index.ts";
+export * from "./src/adapters/live2d.ts";
+export * from "./src/adapters/vrm.ts";
 
 export const PLUGIN_ID = "companion";
-export const PLUGIN_VERSION = "0.1.0";
+export const PLUGIN_VERSION = "0.0.1";
 export const COMPANION_PAGE = "pages/companion.html";
+export const STAGE_PAGE = "pages/stage.html";
+export const CONTROL_PAGE = "pages/control.html";
 
 export const STATE_TOOL = "companion_state";
 export const MODE_TOOL = "companion_mode";
 export const ACTION_TOOL = "companion_action";
 export const ASSETS_TOOL = "companion_assets";
+export const PERFORMANCE_TOOL = "companion_performance";
 export const COMMAND = "companion";
+
+export const PERFORMANCE_ACTIONS = [
+	"frame",
+	"speak",
+	"stop",
+	"emotion",
+	"gaze",
+	"gesture",
+	"reset",
+] as const;
+export type PerformanceAction = (typeof PERFORMANCE_ACTIONS)[number];
+
+/** Default tick for `action: "frame"` when the caller does not supply `deltaMs`. */
+export const PERFORMANCE_DEFAULT_DELTA_MS = 16.7;
+/** Upper bound for one tool tick; the director substeps at 10 ms and caps at 100 ms. */
+export const PERFORMANCE_MAX_DELTA_MS = 1000;
+export const SPEECH_TEXT_MAX = 4000;
+/** Fixed seed keeps the tool-driven director reproducible across sessions. */
+export const PERFORMANCE_SEED = 0x5eedf00d;
 
 // ---------------------------------------------------------------------------
 // Whitelists and canonical identifiers
@@ -1491,6 +1536,767 @@ function toolErrorDetails(rejectionResult: ActionRejection): Record<string, unkn
 }
 
 // ---------------------------------------------------------------------------
+// companion_performance input validation and helpers
+// ---------------------------------------------------------------------------
+
+const PERFORMANCE_FIELDS: Record<string, true> = {
+	action: true,
+	deltaMs: true,
+	speech: true,
+	text: true,
+	durationMs: true,
+	emotion: true,
+	gaze: true,
+	gesture: true,
+	profile: true,
+};
+
+const PERFORMANCE_ACTION_FIELDS: Record<PerformanceAction, Record<string, true>> = {
+	frame: { action: true, deltaMs: true, profile: true },
+	stop: { action: true, deltaMs: true, profile: true },
+	reset: { action: true, deltaMs: true, profile: true },
+	speak: { action: true, deltaMs: true, speech: true, text: true, durationMs: true, profile: true },
+	emotion: { action: true, deltaMs: true, emotion: true, profile: true },
+	gaze: { action: true, deltaMs: true, gaze: true, profile: true },
+	gesture: { action: true, deltaMs: true, gesture: true, profile: true },
+};
+
+const SPEECH_FIELDS: Record<string, true> = {
+	text: true,
+	startMs: true,
+	durationMs: true,
+	visemes: true,
+	words: true,
+	pauses: true,
+	sentenceEnds: true,
+	audioEnvelope: true,
+	envelopeStepMs: true,
+};
+
+const VISEME_EVENT_FIELDS: Record<string, true> = { atMs: true, viseme: true, weight: true };
+const WORD_FIELDS: Record<string, true> = {
+	text: true,
+	startMs: true,
+	endMs: true,
+	emphasis: true,
+	pitch: true,
+};
+const PAUSE_FIELDS: Record<string, true> = { startMs: true, endMs: true };
+const EMOTION_FIELDS: Record<string, true> = {
+	valence: true,
+	arousal: true,
+	affinity: true,
+	dominance: true,
+};
+const GESTURE_FIELDS: Record<string, true> = { id: true, intensity: true, params: true };
+const PROFILE_FIELDS: Record<string, true> = {
+	id: true,
+	kind: true,
+	parameterMap: true,
+	ranges: true,
+	restPose: true,
+	expressionMap: true,
+	visemeMap: true,
+	boneMap: true,
+	mirror: true,
+};
+const RANGE_FIELDS: Record<string, true> = { min: true, max: true };
+
+interface ValidationOk<T> {
+	ok: true;
+	value: T;
+}
+
+interface ValidationError {
+	ok: false;
+	error: ActionRejection;
+}
+
+type Validation<T> = ValidationOk<T> | ValidationError;
+
+type MutableEmotion = { -readonly [Key in keyof EmotionState]: EmotionState[Key] };
+
+function valid<T>(value: T): ValidationOk<T> {
+	return { ok: true, value };
+}
+
+function invalid(error: ActionRejection): ValidationError {
+	return { ok: false, error };
+}
+
+function finitePerformanceNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function performanceFieldProblem(
+	key: string,
+	allowed: Record<string, true>,
+	prefix?: string,
+): ActionRejection | null {
+	const problem = checkFieldName(key, allowed);
+	if (!problem) return null;
+	if (prefix && problem.field !== undefined) {
+		return { ...problem, field: `${prefix}.${key}` };
+	}
+	return problem;
+}
+
+function checkPerformanceFields(
+	source: Record<string, unknown>,
+	allowed: Record<string, true>,
+	prefix?: string,
+): ActionRejection | null {
+	for (const key of Object.keys(source)) {
+		// Optional fields explicitly set to undefined are treated as absent.
+		if (source[key] === undefined) continue;
+		const problem = performanceFieldProblem(key, allowed, prefix);
+		if (problem) return problem;
+	}
+	return null;
+}
+
+function validateFiniteNumberArray(
+	value: unknown,
+	field: string,
+	maxLength: number,
+): ActionRejection | null {
+	if (!Array.isArray(value)) {
+		return rejection("invalid_input", `${field} must be an array of finite numbers`, field);
+	}
+	if (value.length > maxLength) {
+		return rejection("invalid_input", `${field} accepts at most ${maxLength} entries`, field);
+	}
+	for (let index = 0; index < value.length; index += 1) {
+		if (finitePerformanceNumber(value[index]) === undefined) {
+			return rejection("invalid_input", `${field}[${index}] must be a finite number`, field);
+		}
+	}
+	return null;
+}
+
+function validateSpeechTimeline(value: unknown): ActionRejection | null {
+	if (!isPlainRecord(value)) {
+		return rejection("invalid_input", "speech must be a SpeechTimeline object", "speech");
+	}
+	const fieldProblem = checkPerformanceFields(value, SPEECH_FIELDS, "speech");
+	if (fieldProblem) return fieldProblem;
+
+	if (value.text !== undefined) {
+		if (typeof value.text !== "string") {
+			return rejection("invalid_input", "speech.text must be a string", "speech.text");
+		}
+		if (value.text.length > SPEECH_TEXT_MAX) {
+			return rejection(
+				"invalid_input",
+				`speech.text exceeds ${SPEECH_TEXT_MAX} characters`,
+				"speech.text",
+			);
+		}
+	}
+	if (value.startMs !== undefined) {
+		const start = finitePerformanceNumber(value.startMs);
+		if (start === undefined || start < 0) {
+			return rejection(
+				"invalid_input",
+				"speech.startMs must be a non-negative finite number",
+				"speech.startMs",
+			);
+		}
+	}
+	const duration = finitePerformanceNumber(value.durationMs);
+	if (duration === undefined || duration <= 0 || duration > 3_600_000) {
+		return rejection(
+			"invalid_input",
+			"speech.durationMs must be a finite number between 1 and 3600000",
+			"speech.durationMs",
+		);
+	}
+	if (value.envelopeStepMs !== undefined) {
+		const step = finitePerformanceNumber(value.envelopeStepMs);
+		if (step === undefined || step <= 0) {
+			return rejection(
+				"invalid_input",
+				"speech.envelopeStepMs must be a positive finite number",
+				"speech.envelopeStepMs",
+			);
+		}
+	}
+
+	if (value.visemes !== undefined) {
+		if (!Array.isArray(value.visemes)) {
+			return rejection("invalid_input", "speech.visemes must be an array", "speech.visemes");
+		}
+		if (value.visemes.length > 4096) {
+			return rejection("invalid_input", "speech.visemes accepts at most 4096 entries", "speech.visemes");
+		}
+		for (let index = 0; index < value.visemes.length; index += 1) {
+			const event = value.visemes[index];
+			if (!isPlainRecord(event)) {
+				return rejection(
+					"invalid_input",
+					`speech.visemes[${index}] must be an object`,
+					"speech.visemes",
+				);
+			}
+			const eventFieldProblem = checkPerformanceFields(
+				event,
+				VISEME_EVENT_FIELDS,
+				`speech.visemes[${index}]`,
+			);
+			if (eventFieldProblem) return eventFieldProblem;
+			const atMs = finitePerformanceNumber(event.atMs);
+			if (atMs === undefined || atMs < 0) {
+				return rejection(
+					"invalid_input",
+					`speech.visemes[${index}].atMs must be a non-negative finite number`,
+					"speech.visemes",
+				);
+			}
+			if (
+				typeof event.viseme !== "string" ||
+				!(VISEMES as readonly string[]).includes(event.viseme)
+			) {
+				return rejection(
+					"invalid_input",
+					`speech.visemes[${index}].viseme must be one of ${VISEMES.join(", ")}`,
+					"speech.visemes",
+				);
+			}
+			if (event.weight !== undefined && finitePerformanceNumber(event.weight) === undefined) {
+				return rejection(
+					"invalid_input",
+					`speech.visemes[${index}].weight must be a finite number`,
+					"speech.visemes",
+				);
+			}
+		}
+	}
+
+	if (value.words !== undefined) {
+		if (!Array.isArray(value.words)) {
+			return rejection("invalid_input", "speech.words must be an array", "speech.words");
+		}
+		if (value.words.length > 2048) {
+			return rejection("invalid_input", "speech.words accepts at most 2048 entries", "speech.words");
+		}
+		for (let index = 0; index < value.words.length; index += 1) {
+			const word = value.words[index];
+			if (!isPlainRecord(word)) {
+				return rejection("invalid_input", `speech.words[${index}] must be an object`, "speech.words");
+			}
+			const wordFieldProblem = checkPerformanceFields(word, WORD_FIELDS, `speech.words[${index}]`);
+			if (wordFieldProblem) return wordFieldProblem;
+			if (typeof word.text !== "string") {
+				return rejection(
+					"invalid_input",
+					`speech.words[${index}].text must be a string`,
+					"speech.words",
+				);
+			}
+			const start = finitePerformanceNumber(word.startMs);
+			const end = finitePerformanceNumber(word.endMs);
+			if (start === undefined || end === undefined) {
+				return rejection(
+					"invalid_input",
+					`speech.words[${index}] requires finite startMs and endMs`,
+					"speech.words",
+				);
+			}
+			for (const key of ["emphasis", "pitch"] as const) {
+				if (word[key] !== undefined && finitePerformanceNumber(word[key]) === undefined) {
+					return rejection(
+						"invalid_input",
+						`speech.words[${index}].${key} must be a finite number`,
+						"speech.words",
+					);
+				}
+			}
+		}
+	}
+
+	if (value.pauses !== undefined) {
+		if (!Array.isArray(value.pauses)) {
+			return rejection("invalid_input", "speech.pauses must be an array", "speech.pauses");
+		}
+		if (value.pauses.length > 64) {
+			return rejection("invalid_input", "speech.pauses accepts at most 64 entries", "speech.pauses");
+		}
+		for (let index = 0; index < value.pauses.length; index += 1) {
+			const pause = value.pauses[index];
+			if (!isPlainRecord(pause)) {
+				return rejection("invalid_input", `speech.pauses[${index}] must be an object`, "speech.pauses");
+			}
+			const pauseFieldProblem = checkPerformanceFields(
+				pause,
+				PAUSE_FIELDS,
+				`speech.pauses[${index}]`,
+			);
+			if (pauseFieldProblem) return pauseFieldProblem;
+			if (
+				finitePerformanceNumber(pause.startMs) === undefined ||
+				finitePerformanceNumber(pause.endMs) === undefined
+			) {
+				return rejection(
+					"invalid_input",
+					`speech.pauses[${index}] requires finite startMs and endMs`,
+					"speech.pauses",
+				);
+			}
+		}
+	}
+
+	if (value.sentenceEnds !== undefined) {
+		const problem = validateFiniteNumberArray(value.sentenceEnds, "speech.sentenceEnds", 4096);
+		if (problem) return problem;
+	}
+	if (value.audioEnvelope !== undefined) {
+		const problem = validateFiniteNumberArray(value.audioEnvelope, "speech.audioEnvelope", 2048);
+		if (problem) return problem;
+	}
+	return null;
+}
+
+function validateEmotionPatch(value: unknown): Validation<Partial<EmotionState>> {
+	if (!isPlainRecord(value)) {
+		return invalid(rejection("invalid_input", "emotion must be an object", "emotion"));
+	}
+	const fieldProblem = checkPerformanceFields(value, EMOTION_FIELDS, "emotion");
+	if (fieldProblem) return invalid(fieldProblem);
+	const emotion: Partial<MutableEmotion> = {};
+	let count = 0;
+	for (const key of Object.keys(EMOTION_FIELDS)) {
+		const raw = value[key];
+		if (raw === undefined) continue;
+		const number = finitePerformanceNumber(raw);
+		if (number === undefined) {
+			return invalid(
+				rejection("invalid_input", `emotion.${key} must be a finite number`, `emotion.${key}`),
+			);
+		}
+		emotion[key as keyof MutableEmotion] = number;
+		count += 1;
+	}
+	if (count === 0) {
+		return invalid(
+			rejection(
+				"invalid_input",
+				"emotion requires at least one of valence, arousal, affinity, dominance",
+				"emotion",
+			),
+		);
+	}
+	return valid(emotion);
+}
+
+function validateGazeTargetInput(value: unknown): Validation<GazeTarget> {
+	if (typeof value !== "string") {
+		return invalid(rejection("invalid_input", "gaze must be a string", "gaze"));
+	}
+	if (looksLikePathOrUrl(value)) {
+		return invalid(
+			rejection("permission_denied", "path-like or URL-like gaze values are not allowed", "gaze"),
+		);
+	}
+	const token = normalizeToken(value);
+	if (!token || !isGazeTarget(token)) {
+		return invalid(
+			rejection(
+				"invalid_input",
+				`gaze must be one of camera, user, speaker, thought, screen, left, right, none`,
+				"gaze",
+			),
+		);
+	}
+	return valid(token);
+}
+
+function validateGestureInput(value: unknown): Validation<GestureRequest> {
+	if (!isPlainRecord(value)) {
+		return invalid(rejection("invalid_input", "gesture must be an object", "gesture"));
+	}
+	const fieldProblem = checkPerformanceFields(value, GESTURE_FIELDS, "gesture");
+	if (fieldProblem) return invalid(fieldProblem);
+
+	if (typeof value.id !== "string") {
+		return invalid(rejection("invalid_input", "gesture.id must be a string", "gesture.id"));
+	}
+	const token = normalizeToken(value.id);
+	if (!token || !isGestureId(token)) {
+		return invalid(
+			rejection(
+				"invalid_input",
+				"gesture.id must be a declared gesture (nod, head_tilt, lean_in, lean_back, shrug, wave, point, think_pose, hand_to_chest, brow_flash)",
+				"gesture.id",
+			),
+		);
+	}
+
+	let intensity: number | undefined;
+	if (value.intensity !== undefined) {
+		const number = finitePerformanceNumber(value.intensity);
+		if (number === undefined) {
+			return invalid(
+				rejection("invalid_input", "gesture.intensity must be a finite number", "gesture.intensity"),
+			);
+		}
+		intensity = clamp(number, 0, 1);
+	}
+
+	let params: Record<string, number> | undefined;
+	if (value.params !== undefined) {
+		if (!isPlainRecord(value.params)) {
+			return invalid(rejection("invalid_input", "gesture.params must be an object", "gesture.params"));
+		}
+		const entries = Object.entries(value.params);
+		if (entries.length > 24) {
+			return invalid(
+				rejection("invalid_input", "gesture.params accepts at most 24 entries", "gesture.params"),
+			);
+		}
+		const sanitized: Record<string, number> = {};
+		for (const [key, raw] of entries) {
+			if (
+				key.length === 0 ||
+				key.length > 32 ||
+				key === "__proto__" ||
+				key === "prototype" ||
+				key === "constructor" ||
+				!/^[A-Za-z][A-Za-z0-9_]*$/.test(key)
+			) {
+				return invalid(
+					rejection("invalid_input", `gesture.params key "${key.slice(0, 32)}" is invalid`, "gesture.params"),
+				);
+			}
+			const number = finitePerformanceNumber(raw);
+			if (number === undefined) {
+				return invalid(
+					rejection(
+						"invalid_input",
+						`gesture.params.${key} must be a finite number`,
+						"gesture.params",
+					),
+				);
+			}
+			sanitized[key] = clamp(number, -4, 4);
+		}
+		params = sanitized;
+	}
+
+	const gesture: GestureRequest = {
+		id: token,
+		...(intensity === undefined ? {} : { intensity }),
+		...(params === undefined ? {} : { params }),
+	};
+	return valid(gesture);
+}
+
+function validateStringMap(
+	value: unknown,
+	field: string,
+	maxEntries = 128,
+): Validation<Record<string, string>> {
+	if (!isPlainRecord(value)) {
+		return invalid(rejection("invalid_input", `${field} must be an object of strings`, field));
+	}
+	const entries = Object.entries(value);
+	if (entries.length > maxEntries) {
+		return invalid(rejection("invalid_input", `${field} accepts at most ${maxEntries} entries`, field));
+	}
+	const out: Record<string, string> = {};
+	for (const [key, raw] of entries) {
+		if (
+			key.length === 0 ||
+			key.length > 128 ||
+			key === "__proto__" ||
+			key === "prototype" ||
+			key === "constructor"
+		) {
+			return invalid(rejection("invalid_input", `${field} key "${key.slice(0, 32)}" is invalid`, field));
+		}
+		if (typeof raw !== "string") {
+			return invalid(rejection("invalid_input", `${field}.${key} must be a string`, field));
+		}
+		const trimmed = raw.trim();
+		if (trimmed.length === 0 || trimmed.length > 160) {
+			return invalid(
+				rejection("invalid_input", `${field}.${key} must be a non-empty string (max 160)`, field),
+			);
+		}
+		out[key] = trimmed;
+	}
+	return valid(out);
+}
+
+function validateProfileInput(value: unknown): Validation<RendererProfile | "live2d" | "vrm"> {
+	if (typeof value === "string") {
+		if (looksLikePathOrUrl(value)) {
+			return invalid(
+				rejection("permission_denied", "path-like or URL-like profiles are not allowed", "profile"),
+			);
+		}
+		const token = normalizeToken(value);
+		if (token === "live2d" || token === "2d") return valid("live2d");
+		if (token === "vrm" || token === "3d") return valid("vrm");
+		return invalid(
+			rejection("invalid_input", 'profile must be "live2d", "vrm", or a RendererProfile object', "profile"),
+		);
+	}
+	if (!isPlainRecord(value)) {
+		return invalid(
+			rejection("invalid_input", "profile must be a string or a RendererProfile object", "profile"),
+		);
+	}
+	const fieldProblem = checkPerformanceFields(value, PROFILE_FIELDS, "profile");
+	if (fieldProblem) return invalid(fieldProblem);
+
+	if (typeof value.id !== "string") {
+		return invalid(rejection("invalid_input", "profile.id must be a string", "profile.id"));
+	}
+	const id = value.id.trim();
+	if (id.length === 0 || id.length > 120) {
+		return invalid(rejection("invalid_input", "profile.id must be a non-empty string (max 120)", "profile.id"));
+	}
+	if (looksLikePathOrUrl(id)) {
+		return invalid(
+			rejection(
+				"permission_denied",
+				"profile ids cannot be paths or URLs; this plugin never reads model files",
+				"profile.id",
+			),
+		);
+	}
+	const kind = value.kind;
+	if (kind !== "live2d" && kind !== "vrm") {
+		return invalid(rejection("invalid_input", 'profile.kind must be "live2d" or "vrm"', "profile.kind"));
+	}
+
+	const profile: {
+		id: string;
+		kind: "live2d" | "vrm";
+		parameterMap?: Record<string, string>;
+		ranges?: Record<string, { min: number; max: number }>;
+		restPose?: Record<string, number>;
+		expressionMap?: Partial<Record<string, string>>;
+		visemeMap?: Partial<Record<string, readonly string[]>>;
+		boneMap?: Record<string, string>;
+		mirror?: boolean;
+	} = { id, kind };
+
+	if (value.parameterMap !== undefined) {
+		const result = validateStringMap(value.parameterMap, "profile.parameterMap");
+		if (!result.ok) return result;
+		profile.parameterMap = result.value;
+	}
+	if (value.boneMap !== undefined) {
+		const result = validateStringMap(value.boneMap, "profile.boneMap", 64);
+		if (!result.ok) return result;
+		profile.boneMap = result.value;
+	}
+	if (value.restPose !== undefined) {
+		if (!isPlainRecord(value.restPose)) {
+			return invalid(rejection("invalid_input", "profile.restPose must be an object", "profile.restPose"));
+		}
+		const entries = Object.entries(value.restPose);
+		if (entries.length > 128) {
+			return invalid(
+				rejection("invalid_input", "profile.restPose accepts at most 128 entries", "profile.restPose"),
+			);
+		}
+		const restPose: Record<string, number> = {};
+		for (const [key, raw] of entries) {
+			const number = finitePerformanceNumber(raw);
+			if (
+				key.length === 0 ||
+				key.length > 128 ||
+				key === "__proto__" ||
+				key === "prototype" ||
+				key === "constructor" ||
+				number === undefined
+			) {
+				return invalid(
+					rejection(
+						"invalid_input",
+						`profile.restPose.${key.slice(0, 32)} must be a finite number`,
+						"profile.restPose",
+					),
+				);
+			}
+			restPose[key] = number;
+		}
+		profile.restPose = restPose;
+	}
+	if (value.ranges !== undefined) {
+		if (!isPlainRecord(value.ranges)) {
+			return invalid(rejection("invalid_input", "profile.ranges must be an object", "profile.ranges"));
+		}
+		const entries = Object.entries(value.ranges);
+		if (entries.length > 128) {
+			return invalid(
+				rejection("invalid_input", "profile.ranges accepts at most 128 entries", "profile.ranges"),
+			);
+		}
+		const ranges: Record<string, { min: number; max: number }> = {};
+		for (const [key, raw] of entries) {
+			if (!isPlainRecord(raw)) {
+				return invalid(
+					rejection("invalid_input", `profile.ranges.${key.slice(0, 32)} must be { min, max }`, "profile.ranges"),
+				);
+			}
+			const rangeFieldProblem = checkPerformanceFields(raw, RANGE_FIELDS, `profile.ranges.${key}`);
+			if (rangeFieldProblem) return invalid(rangeFieldProblem);
+			const min = finitePerformanceNumber(raw.min);
+			const max = finitePerformanceNumber(raw.max);
+			if (
+				key.length === 0 ||
+				key.length > 128 ||
+				key === "__proto__" ||
+				key === "prototype" ||
+				key === "constructor" ||
+				min === undefined ||
+				max === undefined
+			) {
+				return invalid(
+					rejection(
+						"invalid_input",
+						`profile.ranges.${key.slice(0, 32)} requires finite min and max`,
+						"profile.ranges",
+					),
+				);
+			}
+			ranges[key] = { min: Math.min(min, max), max: Math.max(min, max) };
+		}
+		profile.ranges = ranges;
+	}
+	if (value.expressionMap !== undefined) {
+		const result = validateStringMap(value.expressionMap, "profile.expressionMap", 32);
+		if (!result.ok) return result;
+		for (const key of Object.keys(result.value)) {
+			if (!isEmotionId(key)) {
+				return invalid(
+					rejection(
+						"invalid_input",
+						`profile.expressionMap key "${key.slice(0, 32)}" is not an emotion id`,
+						"profile.expressionMap",
+					),
+				);
+			}
+		}
+		profile.expressionMap = result.value;
+	}
+	if (value.visemeMap !== undefined) {
+		if (!isPlainRecord(value.visemeMap)) {
+			return invalid(rejection("invalid_input", "profile.visemeMap must be an object", "profile.visemeMap"));
+		}
+		const visemeMap: Record<string, readonly string[]> = {};
+		for (const [key, raw] of Object.entries(value.visemeMap)) {
+			if (!(VISEMES as readonly string[]).includes(key)) {
+				return invalid(
+					rejection(
+						"invalid_input",
+						`profile.visemeMap key "${key.slice(0, 32)}" is not a viseme`,
+						"profile.visemeMap",
+					),
+				);
+			}
+			if (!Array.isArray(raw) || raw.length === 0 || raw.length > 16) {
+				return invalid(
+					rejection(
+						"invalid_input",
+						`profile.visemeMap.${key} must be a non-empty string array (max 16)`,
+						"profile.visemeMap",
+					),
+				);
+			}
+			const names: string[] = [];
+			for (const entry of raw) {
+				if (typeof entry !== "string" || entry.trim().length === 0 || entry.length > 160) {
+					return invalid(
+						rejection(
+							"invalid_input",
+							`profile.visemeMap.${key} entries must be non-empty strings`,
+							"profile.visemeMap",
+						),
+					);
+				}
+				names.push(entry.trim());
+			}
+			visemeMap[key] = names;
+		}
+		profile.visemeMap = visemeMap;
+	}
+	if (value.mirror !== undefined) {
+		if (typeof value.mirror !== "boolean") {
+			return invalid(rejection("invalid_input", "profile.mirror must be a boolean", "profile.mirror"));
+		}
+		profile.mirror = value.mirror;
+	}
+
+	return valid(profile as RendererProfile);
+}
+
+/** Deterministic text-duration estimate for providers that do not send timing. */
+export function estimateSpeechDurationMs(text: string): number {
+	const chars = Array.from(typeof text === "string" ? text.trim() : "");
+	if (chars.length === 0) return 0;
+	let units = 0;
+	for (const char of chars) {
+		if (/\s/.test(char)) units += 0.45;
+		else if (/[.,!?;:…。！？；：、，]/.test(char)) units += 0.9;
+		else units += 1;
+	}
+	return Math.min(DURATION_MAX_MS, Math.max(450, Math.round(240 + units * 64)));
+}
+
+/** Build a deterministic speech timeline from plain text. */
+export function buildPerformanceSpeechTimeline(
+	text: string,
+	durationMs?: number,
+): SpeechTimeline | null {
+	const source = typeof text === "string" ? text.trim() : "";
+	if (source.length === 0) return null;
+	const capped = source.slice(0, SPEECH_TEXT_MAX);
+	const rawDuration =
+		typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs > 0
+			? durationMs
+			: estimateSpeechDurationMs(capped);
+	const duration = clamp(Math.max(1, Math.round(rawDuration)), 1, DURATION_MAX_MS);
+	return {
+		text: capped,
+		startMs: 0,
+		durationMs: duration,
+		visemes: estimateVisemes(capped, 0, duration),
+	};
+}
+
+function performanceError(
+	code: ActionRejection["code"],
+	message: string,
+	field?: string,
+): { content: Array<{ type: "text"; text: string }>; details: Record<string, unknown>; isError: true } {
+	const payload: Record<string, unknown> = {
+		ok: false,
+		code,
+		message,
+		...(field === undefined ? {} : { field }),
+	};
+	return {
+		content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+		details: payload,
+		isError: true,
+	};
+}
+
+function performanceResult(details: Record<string, unknown>): {
+	content: Array<{ type: "text"; text: string }>;
+	details: Record<string, unknown>;
+} {
+	return {
+		content: [{ type: "text" as const, text: JSON.stringify(details) }],
+		details,
+	};
+}
+
+// ---------------------------------------------------------------------------
 // Extension factory
 // ---------------------------------------------------------------------------
 
@@ -1502,6 +2308,15 @@ export default function companionPlugin(pi: ExtensionAPI): void {
 	const Type = pi.typebox.Type;
 	const store = createCompanionStore();
 	const t = (ctx: unknown, key: string, fallback?: string): string => translator(ctx)(key, fallback);
+
+	// Lazily created so hosts that never use the performance tool pay nothing.
+	let performanceDirector: PerformanceDirector | null = null;
+	const currentPerformanceDirector = (): PerformanceDirector => {
+		if (performanceDirector === null) {
+			performanceDirector = createPerformanceDirector({ seed: PERFORMANCE_SEED });
+		}
+		return performanceDirector;
+	};
 
 	pi.registerTool({
 		name: STATE_TOOL,
@@ -1693,6 +2508,256 @@ export default function companionPlugin(pi: ExtensionAPI): void {
 				content: [{ type: "text" as const, text: JSON.stringify(details) }],
 				details,
 			};
+		},
+	});
+
+	pi.registerTool({
+		name: PERFORMANCE_TOOL,
+		label: "Companion performance",
+		description: `Drive the deterministic performance director (${PERFORMANCE_ACTIONS.join(", ")}) and return a renderer-neutral frame plus Live2D/VRM adapter mappings. Optional RendererProfile objects remap channels, but the tool never reads model files, uses the network, or grants permissions.`,
+		approval: "write",
+		parameters: Type.Object({
+			action: Type.String({ description: `Action: ${PERFORMANCE_ACTIONS.join(" | ")}` }),
+			deltaMs: Type.Optional(
+				Type.Number({ description: "Tick delta in milliseconds (0..1000; default 16.7 for frame, 0 for mutators)" }),
+			),
+			speech: Type.Optional(
+				Type.Any({
+					description:
+						"SpeechTimeline object ({ text?, startMs, durationMs, visemes?, words?, pauses?, sentenceEnds?, audioEnvelope?, envelopeStepMs? })",
+				}),
+			),
+			text: Type.Optional(Type.String({ description: "Text used to build a deterministic speech timeline when speech is absent" })),
+			durationMs: Type.Optional(
+				Type.Number({ description: "Speech duration when building from text (1..30000; omitted uses a text estimate)" }),
+			),
+			emotion: Type.Optional(
+				Type.Object({
+					valence: Type.Optional(Type.Number({ description: "-1..1" })),
+					arousal: Type.Optional(Type.Number({ description: "-1..1" })),
+					affinity: Type.Optional(Type.Number({ description: "-1..1" })),
+					dominance: Type.Optional(Type.Number({ description: "-1..1" })),
+				}),
+			),
+			gaze: Type.Optional(
+				Type.String({ description: "camera | user | speaker | thought | screen | left | right | none" }),
+			),
+			gesture: Type.Optional(
+				Type.Object({
+					id: Type.String({
+						description:
+							"nod | head_tilt | lean_in | lean_back | shrug | wave | point | think_pose | hand_to_chest | brow_flash",
+					}),
+					intensity: Type.Optional(Type.Number({ description: "0..1" })),
+					params: Type.Optional(Type.Any({ description: "Optional numeric gesture parameters" })),
+				}),
+			),
+			profile: Type.Optional(
+				Type.Any({
+					description:
+						'"live2d", "vrm", or a RendererProfile object ({ id, kind, parameterMap?, ranges?, restPose?, expressionMap?, visemeMap?, boneMap?, mirror? })',
+				}),
+			),
+		}),
+		async execute(_toolCallId, rawParams, _signal, _onUpdate, _ctx) {
+			try {
+				if (!isPlainRecord(rawParams)) {
+					return performanceError("invalid_input", "performance parameters must be an object");
+				}
+				const fieldProblem = checkPerformanceFields(rawParams, PERFORMANCE_FIELDS);
+				if (fieldProblem) {
+					return performanceError(fieldProblem.code, fieldProblem.message, fieldProblem.field);
+				}
+				if (typeof rawParams.action !== "string") {
+					return performanceError("missing_parameter", "action is required", "action");
+				}
+				const actionToken = normalizeToken(rawParams.action);
+				if (!actionToken || !(PERFORMANCE_ACTIONS as readonly string[]).includes(actionToken)) {
+					return performanceError(
+						"invalid_input",
+						`action must be one of ${PERFORMANCE_ACTIONS.join(", ")}`,
+						"action",
+					);
+				}
+				const action = actionToken as PerformanceAction;
+				const actionFieldProblem = checkPerformanceFields(
+					rawParams,
+					PERFORMANCE_ACTION_FIELDS[action],
+				);
+				if (actionFieldProblem) {
+					return performanceError(
+						actionFieldProblem.code,
+						actionFieldProblem.message,
+						actionFieldProblem.field,
+					);
+				}
+
+				let deltaMs: number | undefined;
+				if (rawParams.deltaMs !== undefined) {
+					const number = finitePerformanceNumber(rawParams.deltaMs);
+					if (number === undefined || number < 0 || number > PERFORMANCE_MAX_DELTA_MS) {
+						return performanceError(
+							"invalid_input",
+							`deltaMs must be a finite number between 0 and ${PERFORMANCE_MAX_DELTA_MS}`,
+							"deltaMs",
+						);
+					}
+					deltaMs = number;
+				}
+
+				let requestedDuration: number | undefined;
+				if (rawParams.durationMs !== undefined) {
+					const number = finitePerformanceNumber(rawParams.durationMs);
+					if (number === undefined || number < 1 || number > DURATION_MAX_MS) {
+						return performanceError(
+							"invalid_input",
+							`durationMs must be a finite number between 1 and ${DURATION_MAX_MS}`,
+							"durationMs",
+						);
+					}
+					requestedDuration = number;
+				}
+
+				if (rawParams.text !== undefined) {
+					if (typeof rawParams.text !== "string") {
+						return performanceError("invalid_input", "text must be a string", "text");
+					}
+					if (rawParams.text.length > SPEECH_TEXT_MAX) {
+						return performanceError(
+							"invalid_input",
+							`text exceeds ${SPEECH_TEXT_MAX} characters`,
+							"text",
+						);
+					}
+				}
+
+				let profile: RendererProfile | "live2d" | "vrm" | undefined;
+				if (rawParams.profile !== undefined) {
+					const profileValidation = validateProfileInput(rawParams.profile);
+					if (!profileValidation.ok) {
+						const problem = profileValidation.error;
+						return performanceError(problem.code, problem.message, problem.field);
+					}
+					profile = profileValidation.value;
+				}
+
+				let director = currentPerformanceDirector();
+				switch (action) {
+					case "frame":
+						break;
+					case "speak": {
+						if (rawParams.speech !== undefined) {
+							const speechProblem = validateSpeechTimeline(rawParams.speech);
+							if (speechProblem) {
+								return performanceError(
+									speechProblem.code,
+									speechProblem.message,
+									speechProblem.field,
+								);
+							}
+							const speechPayload = rawParams.speech as Record<string, unknown>;
+							director.speak({ ...speechPayload } as SpeechTimeline);
+						} else {
+							const textValue = rawParams.text;
+							if (typeof textValue !== "string") {
+								return performanceError(
+									"missing_parameter",
+									"speak requires either a speech timeline or non-empty text",
+									"text",
+								);
+							}
+							const timeline = buildPerformanceSpeechTimeline(textValue, requestedDuration);
+							if (!timeline) {
+								return performanceError(
+									"missing_parameter",
+									"speak requires either a speech timeline or non-empty text",
+									"text",
+								);
+							}
+							director.speak(timeline);
+						}
+						break;
+					}
+					case "emotion": {
+						if (rawParams.emotion === undefined) {
+							return performanceError(
+								"missing_parameter",
+								"emotion action requires an emotion object",
+								"emotion",
+							);
+						}
+						const emotionValidation = validateEmotionPatch(rawParams.emotion);
+						if (!emotionValidation.ok) {
+							const problem = emotionValidation.error;
+							return performanceError(problem.code, problem.message, problem.field);
+						}
+						director.setEmotion(emotionValidation.value);
+						break;
+					}
+					case "gaze": {
+						if (rawParams.gaze === undefined) {
+							return performanceError(
+								"missing_parameter",
+								"gaze action requires a gaze target",
+								"gaze",
+							);
+						}
+						const gazeValidation = validateGazeTargetInput(rawParams.gaze);
+						if (!gazeValidation.ok) {
+							const problem = gazeValidation.error;
+							return performanceError(problem.code, problem.message, problem.field);
+						}
+						director.setGaze(gazeValidation.value);
+						break;
+					}
+					case "gesture": {
+						if (rawParams.gesture === undefined) {
+							return performanceError(
+								"missing_parameter",
+								"gesture action requires a gesture object",
+								"gesture",
+							);
+						}
+						const gestureValidation = validateGestureInput(rawParams.gesture);
+						if (!gestureValidation.ok) {
+							const problem = gestureValidation.error;
+							return performanceError(problem.code, problem.message, problem.field);
+						}
+						director.requestGesture(gestureValidation.value);
+						break;
+					}
+					case "stop":
+						director.stopSpeaking();
+						break;
+					case "reset":
+						performanceDirector = createPerformanceDirector({ seed: PERFORMANCE_SEED });
+						director = performanceDirector;
+						break;
+				}
+
+				const frame = director.tick(
+					deltaMs ?? (action === "frame" ? PERFORMANCE_DEFAULT_DELTA_MS : 0),
+				);
+				const state = director.snapshot();
+				const details: Record<string, unknown> = { ok: true, action, frame };
+				if (profile === "live2d") {
+					details.live2d = mapFrameToLive2D(frame);
+				} else if (profile === "vrm") {
+					details.vrm = mapFrameToVRM(frame);
+				} else {
+					const profileObject = typeof profile === "object" ? profile : undefined;
+					details.live2d = mapFrameToLive2D(frame, profileObject);
+					details.vrm = mapFrameToVRM(frame, profileObject);
+				}
+				details.state = state;
+				return performanceResult(details);
+			} catch (error) {
+				const message =
+					error instanceof Error && error.message
+						? error.message.slice(0, 200)
+						: "unexpected performance failure";
+				return performanceError("invalid_input", `companion_performance failed: ${message}`);
+			}
 		},
 	});
 

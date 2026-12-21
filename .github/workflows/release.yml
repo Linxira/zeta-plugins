@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create/update (e.g. v0.1.0 or plugin-voice-realtime-v0.1.0)"
+        description: "Release tag to create/update (e.g. v0.0.1 or plugin-voice-realtime-v0.0.1)"
         required: true
         type: string
 
@@ -31,6 +31,8 @@ jobs:
         run: bun run check
       - name: Test plugins
         run: bun test plugins
+      - name: Test page server
+        run: bun run test:pages
       - name: Package GitHub release assets
         shell: bash
         run: |

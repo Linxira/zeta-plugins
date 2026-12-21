@@ -1,6 +1,6 @@
 {
 	"name": "@linxiraos/zeta-plugin-vision-multimodal",
-	"version": "0.1.0",
+	"version": "0.0.1",
 	"description": "Vision fallback status/plan and bounded image-analysis requests routed through a Host-provided model capability/adapter contract. No network, credentials, or computer-use surface.",
 	"type": "module",
 	"license": "MIT",

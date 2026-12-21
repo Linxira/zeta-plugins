@@ -1,0 +1,18 @@
+{
+	"name": "@linxiraos/zeta-plugin-persona-roleplay",
+	"version": "0.0.1",
+	"description": "Human-like roleplay timing policy for Zeta group chats and autonomous livestreams: speak/wait/silent decisions, debounce, mention bypass, probability gates, speaking debt/allowance, silent checks, quote likelihood, attention drift, multi-message segmentation, and mood. No text generation and no model calls.",
+	"type": "module",
+	"license": "MIT",
+	"zeta": {
+		"version": "1.0.0",
+		"extensions": ["./index.ts"],
+		"locales": {
+			"en": "locales/en.json",
+			"zh": "locales/zh.json"
+		}
+	},
+	"scripts": {
+		"test": "bun test"
+	}
+}

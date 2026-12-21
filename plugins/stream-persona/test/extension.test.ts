@@ -144,7 +144,7 @@ describe("stream-persona manifest, locales, and static safety", () => {
 			zeta?: { version?: string; extensions?: string[]; locales?: Record<string, string> };
 		}>("package.json");
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-stream-persona");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
 		expect(pkg.zeta?.version).toBe("1.0.0");
 		expect(pkg.zeta?.extensions).toEqual(["./index.ts"]);

@@ -1,7 +1,7 @@
 {
 	"name": "@linxiraos/zeta-plugin-companion",
-	"version": "0.1.0",
-	"description": "Unified companion plugin: LEVEL 2D (Live2D-style) and LEVEL 3D (VRM-style) state normalization, desktop-pet interface mapping, whitelisted action control, and user-provided asset slots.",
+	"version": "0.0.1",
+	"description": "Unified companion plugin: LEVEL 2D (Live2D) and LEVEL 3D (VRM) state normalization, deterministic performance director (breath, blink, gaze, visemes, gestures) with a tool-driven performance surface, Live2D/VRM adapters, transparent OBS-safe stage and calibration pages, desktop-pet interface mapping, whitelisted action control, and user-provided asset slots.",
 	"type": "module",
 	"license": "MIT",
 	"zeta": {

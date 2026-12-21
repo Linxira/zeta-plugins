@@ -1,7 +1,7 @@
 {
   "id": "memory-layered",
   "name": "Layered Memory",
-  "description": "Four-layer memory (L1 session summary, L2 core, L3 diary, L4 knowledge) with explicit Zeta-aligned scopes, review/promotion gates, deterministic search ranking, pruning, and bounded export/import.",
+  "description": "Four-layer memory (L1 session summary, L2 core, L3 diary, L4 knowledge) with explicit Zeta-aligned scopes, review/promotion gates, deterministic extraction and recall packing, pruning, bounded export/import, and optional persistence.",
   "category": "memory",
   "official": true
 }

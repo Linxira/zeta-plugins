@@ -205,7 +205,7 @@ describe("vision-multimodal manifests and locales", () => {
 
 	test("package manifest matches the official plugin contract", () => {
 		expect(pkg.name).toBe("@linxiraos/zeta-plugin-vision-multimodal");
-		expect(pkg.version).toBe("0.1.0");
+		expect(pkg.version).toBe("0.0.1");
 		expect(pkg.type).toBe("module");
 		expect(pkg.zeta?.extensions).toEqual(["./index.ts"]);
 		expect(pkg.zeta?.locales).toEqual({ en: "locales/en.json", zh: "locales/zh.json" });
