@@ -50,13 +50,32 @@ bun packages/page-server/src/cli.ts --plugins plugins --print-urls
 # http://127.0.0.1:43110/plugins/companion/companion.html → preview panel
 ```
 
-`pages/stage.html` is a transparent, fullscreen, DPR-aware canvas stand-in for a hosted Live2D/VRM stage. It has no visible UI chrome, scales to 16:9, 9:16, and arbitrary window shapes, and is intended for an OBS browser source. When the host bridge exists it calls `companion_performance` with `action: "frame"` on a throttled 20–30 fps loop (one request in flight); otherwise it draws a deterministic demo frame. Hosts can push frames directly:
+`pages/stage.html` is a transparent, fullscreen, DPR-aware canvas stand-in for a hosted Live2D/VRM stage. It has no visible UI chrome, scales to 16:9, 9:16, and arbitrary window shapes, and is intended for an OBS browser source. The `?transport=` query parameter selects how frames arrive:
+
+| `?transport=` | Behavior |
+| --- | --- |
+| `poll` (default) | Calls `companion_performance` with `action: "frame"` through the host bridge on a throttled 20–30 fps loop (one request in flight); draws a deterministic demo frame when the bridge is unavailable or rejects the call. |
+| `push` | Never calls the tool; draws the deterministic demo until a host pushes a frame. |
+| `demo` | Never calls the bridge; deterministic demo only. |
+
+Hosts push renderer-neutral frames directly (accepted in `poll` and `push`, ignored in `demo`):
 
 ```js
-window.__zetaStage.update(frame); // the renderer-neutral PerformanceFrame
+window.__zetaStage.update(frame); // alias: window.__zetaStage.push(frame)
+window.__zetaStage.transport; // "poll" | "push" | "demo"
 ```
 
-`pages/control.html` provides four emotion sliders, gaze and gesture selects, speech text/duration with Speak/Tick/Stop/Reset buttons, an adapter profile select, and a small schematic preview. It sends the same tool call through `window.__zetaPage.callTool` and shows the returned frame, Live2D, and VRM JSON. Both pages fall back to deterministic demo data when the bridge is unavailable.
+The resolved mode is also mirrored to `<html data-transport="…">` so a host/renderer can inspect it. The transparent, UI-free layout and the one-request-in-flight guard are preserved in every mode.
+
+`pages/control.html` provides four emotion sliders, gaze and gesture selects, speech text/duration, an optional `SpeechTimeline` JSON textarea, Speak/Tick/Stop/Reset buttons, an adapter profile select, and a small schematic preview. It sends the same tool call through `window.__zetaPage.callTool` and shows the returned frame, Live2D, and VRM JSON. Both pages fall back to deterministic demo data when the bridge is unavailable.
+
+Voice timeline paste workflow: paste a renderer-neutral `SpeechTimeline` object into the timeline textarea and press **Speak**. A non-empty textarea is parsed locally and sent as `{ action: "speak", speech }`, so its `durationMs`, visemes, word timings, and envelope take precedence over the text/duration fields. For example:
+
+```json
+{ "startMs": 0, "durationMs": 1800, "text": "Hello", "visemes": [{ "atMs": 80, "viseme": "ih" }] }
+```
+
+Invalid JSON or a non-object value shows a parse error in the status line and never calls the tool. Leaving the textarea empty keeps the text/duration fallback: `{ action: "speak", text, durationMs? }`, with the duration estimated when blank. The demo fallback reads `text` and `durationMs` from either payload shape.
 
 These pages are preview shells, not Live2D/VRM renderers: they draw a renderer-neutral schematic avatar from the frame so the performance data is visible without loading a model.
 
@@ -220,7 +239,7 @@ The suite is offline and deterministic: it stubs the host API, exercises 2D/3D/p
 - The performance core and adapters are libraries. `pages/stage.html`, `pages/control.html`, and `pages/companion.html` are schematic canvas preview shells, not Live2D/VRM renderers; a host renderer must apply the returned channel values to a real model.
 - The stage page draws a simplified neutral avatar (head, eyes, brows, mouth, torso, one gesturing arm). It is not a model viewer and does not reproduce model-specific expression artwork, physics, hair, or full-body IK.
 - Page delivery is host-dependent: the page calls `window.__zetaPage.callTool` only when the host injects that bridge. A plain page-server URL has no bridge, so the stage/control pages deliberately run on deterministic demo frames. The OBS workflow needs a host webview/browser source that injects the bridge; a bare browser tab will show the demo.
-- The stage animation loop is throttled to roughly 20–30 fps and keeps at most one tool call in flight. Background tabs, `prefers-reduced-motion`, and browser throttling can reduce or stop animation; reduced-motion mode draws one static frame.
+- The stage animation loop is throttled to roughly 20–30 fps and keeps at most one tool call in flight. This applies to `?transport=poll`; `push` and `demo` never call the tool. Background tabs, `prefers-reduced-motion`, and browser throttling can reduce or stop animation; reduced-motion mode draws one static frame.
 - Speech timing is only as precise as the supplied `SpeechTimeline`; the text-only fallback uses `estimateVisemes` plus a deterministic character-count duration and is not a substitute for forced alignment or real audio.
 - Gesture atoms are intentionally small (upper body/head/hands); full-body IK, locomotion, and arbitrary clip playback are out of scope.
 - Speech, microphone, camera, screen, URL, and filesystem features are intentionally absent and rejected. The performance tool never accesses the network, filesystem, model files, or host grants.

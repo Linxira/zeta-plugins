@@ -669,6 +669,8 @@ describe("companion stage and control pages", () => {
 		expect(html).toContain("__zetaStage");
 		expect(html).toContain("__zetaStage.update");
 		expect(html).toContain("update:");
+		expect(html).toContain("URLSearchParams");
+		expect(html).toContain("transport: TRANSPORT");
 		expect(html).toContain("16:9");
 		expect(html).toContain("9:16");
 		expect(html).not.toMatch(/<button\b/i);
@@ -687,6 +689,8 @@ describe("companion stage and control pages", () => {
 		expect(html).toContain('id="gesture"');
 		expect(html).toContain('id="speech-text"');
 		expect(html).toContain('id="speech-duration"');
+		expect(html).toContain('id="speech-timeline"');
+		expect(html).toContain("JSON.parse");
 		expect(html).toContain('id="profile"');
 		for (const button of ["speak", "tick", "stop", "reset"]) {
 			expect(html).toContain(`id="${button}"`);
@@ -702,5 +706,72 @@ describe("companion stage and control pages", () => {
 		expect(html).toContain("JSON.stringify");
 		expect(html).toContain("textContent");
 		expect(html).toContain("Demo mode");
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Stage transport modes and control speech timeline input
+// ---------------------------------------------------------------------------
+
+describe("companion stage transport modes", () => {
+	const html = readText(STAGE_PAGE);
+
+	test("parses ?transport=push|poll|demo with a poll default", () => {
+		expect(html).toContain("URLSearchParams");
+		expect(html).toContain('get("transport")');
+		expect(html).toContain('var DEFAULT_TRANSPORT = "poll"');
+		for (const mode of ["push", "poll", "demo"]) {
+			expect(html).toContain(`"${mode}"`);
+		}
+	});
+
+	test("exposes transport and push entry points on window.__zetaStage", () => {
+		expect(html).toContain("transport: TRANSPORT");
+		expect(html).toContain("data-transport");
+		expect(html).toContain("update: pushFrame");
+		expect(html).toContain("push: pushFrame");
+	});
+
+	test("only polls the tool in poll mode and keeps the in-flight guard", () => {
+		expect(html).toContain('if (TRANSPORT !== "poll") return;');
+		expect(html).toContain("state.inFlight");
+		expect(html).toContain("HOST_PUSH_WINDOW_MS");
+	});
+
+	test("stays free of external URLs", () => {
+		expect(html).not.toMatch(/https?:\/\//i);
+	});
+});
+
+describe("companion control speech timeline input", () => {
+	const html = readText(CONTROL_PAGE);
+
+	test("offers a SpeechTimeline JSON textarea and parses it locally", () => {
+		expect(html).toContain('id="speech-timeline"');
+		expect(html).toContain("SpeechTimeline JSON");
+		expect(html).toContain("JSON.parse");
+		expect(html).toContain("Array.isArray(timeline)");
+		expect(html).toContain('{ action: "speak", speech: timeline }');
+	});
+
+	test("reports parse errors before calling the tool", () => {
+		const handler = html.slice(
+			html.indexOf('byId("speak").addEventListener'),
+			html.indexOf('byId("tick").addEventListener')
+		);
+		expect(handler).toContain('"Timeline JSON parse error: "');
+		expect(handler).toContain("return;");
+		expect(handler.indexOf("parse error")).toBeLessThan(handler.indexOf("speech: timeline"));
+	});
+
+	test("keeps the text/duration fallback and the demo timeline path", () => {
+		expect(html).toContain('{ action: "speak", text: text }');
+		expect(html).toContain("payload.durationMs = duration");
+		expect(html).toContain("payload.speech");
+		expect(html).toContain("demo.speakUntil");
+	});
+
+	test("stays free of external URLs", () => {
+		expect(html).not.toMatch(/https?:\/\//i);
 	});
 });
