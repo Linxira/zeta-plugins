@@ -676,13 +676,14 @@ describe("live digest", () => {
 		pipeline.ingest(raw("member", "m1", "erin", "上舰", { guardLevel: 3, price: 198 }));
 		pipeline.ingest(raw("room_status", "r1", "room", "", { liveStatus: 1, title: "Cozy stream", viewerCount: 42 }));
 
-		const digest = pipeline.digest();
+		const digest = pipeline.digest({ maxTopics: 30 });
 		expect(digest.window).toMatchObject({ fromSeq: 1, toSeq: 6, count: 6, reset: false, truncated: false });
 		expect(digest.counts).toEqual({ danmaku: 2, super_chat: 1, gift: 1, member: 1, room_status: 1 });
 		expect(digest.highlights.map(item => item.kind)).toEqual(["super_chat", "gift", "member"]);
 		expect(digest.questions.map(item => item.id)).toEqual(["d2", "d1"]);
 		expect(digest.topUsers[0]).toMatchObject({ user: { name: "alice" }, count: 1 });
 		expect(digest.topics.some(topic => topic.term === "游戏")).toBe(true);
+		expect(pipeline.digest().topics.length).toBeLessThanOrEqual(10);
 		expect(digest.room).toMatchObject({ liveStatus: "live", title: "Cozy stream", viewerCount: 42 });
 	});
 

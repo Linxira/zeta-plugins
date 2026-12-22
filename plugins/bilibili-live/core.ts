@@ -837,6 +837,10 @@ const TOPIC_STOPWORDS: Readonly<Record<string, true>> = {
 	因为: true, 所以: true,
 };
 
+function compareDigestText(left: string, right: string): number {
+	return left < right ? -1 : left > right ? 1 : 0;
+}
+
 function digestEvent(event: QueuedEvent): DigestEvent {
 	return {
 		id: event.id,
@@ -876,7 +880,7 @@ function digestTopics(
 		}
 	}
 	return [...counts.entries()]
-		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.sort((a, b) => b[1] - a[1] || compareDigestText(a[0], b[0]))
 		.slice(0, maxTopics)
 		.map(([term, count]) => ({ term, count }));
 }
@@ -933,7 +937,7 @@ export function buildLiveDigest(
 	questions.sort((a, b) => b.seq - a.seq);
 
 	const topUsers = [...users.values()]
-		.sort((a, b) => b.count - a.count || a.user.name.localeCompare(b.user.name))
+		.sort((a, b) => b.count - a.count || compareDigestText(a.user.name, b.user.name))
 		.slice(0, maxUsers)
 		.map(entry => ({
 			user: entry.user,
