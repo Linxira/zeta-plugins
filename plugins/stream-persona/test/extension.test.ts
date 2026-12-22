@@ -4,10 +4,12 @@ import * as path from "node:path";
 import streamPersonaPlugin, {
 	AUDIENCE_TOOL,
 	COMMAND_NAME,
+	GRANT_ALIASES,
 	PLAN_TOOL,
 	STATUS_TOOL,
 	configureStreamPersona,
 	createStreamPersonaExtension,
+	normalizeGrants,
 	type AudienceDecision,
 	type CompanionActionInput,
 	type CompanionAdapter,
@@ -17,6 +19,8 @@ import streamPersonaPlugin, {
 	type RecallSummary,
 	type StopDispatchResult,
 	type StreamAdapters,
+	type StreamGrantMap,
+	type StreamGrantSource,
 	type VoiceSpeakInput,
 } from "../index.ts";
 import { callTool, fakeHost, readJson, ROOT, runCommand, type FakeHost } from "./helpers.ts";
@@ -503,6 +507,28 @@ describe("stream-persona adapter composition and degradation", () => {
 		expect(calls.stop).toBe(3);
 	});
 
+	test("accepts memory-layered hits payloads from Host adapters", async () => {
+		const { host } = setup({
+			adapters: {
+				memory: {
+					recall: () => ({
+						hits: [
+							{ record: { content: "  Layered fact  " } },
+							{ content: "Flat hit fact" },
+							"Plain hit fact",
+						],
+					}),
+				},
+			},
+		});
+		const plan = await callTool(host, PLAN_TOOL, { action: "plan", goal: "Layered recall" });
+		expect((plan.details as unknown as PlanDetails).recall).toEqual({
+			available: true,
+			query: "Layered recall",
+			items: ["Layered fact", "Flat hit fact", "Plain hit fact"],
+		});
+	});
+
 	test("requires explicit Host grants even when adapters are configured", async () => {
 		const { calls, adapters } = mockAdapters();
 		const { host } = setup({ adapters, grants: [] });
@@ -556,6 +582,48 @@ describe("stream-persona adapter composition and degradation", () => {
 		expect(calls.replies).toHaveLength(1);
 		expect(calls.companion).toEqual([]);
 		expect(calls.speak).toEqual([]);
+	});
+
+	test("normalizes Host grant aliases from arrays, maps, and callbacks", async () => {
+		const canonical: StreamGrantMap = { "avatar-control": false, "voice-output": true, "external.send": true };
+		expect(GRANT_ALIASES).toEqual({ "external-send": "external.send", "audio-device": "voice-output" });
+		expect(normalizeGrants(["external-send", "audio-device"])).toEqual(canonical);
+		expect(normalizeGrants(["audio-device", "external-send", "voice-output"])).toEqual(canonical);
+		expect(normalizeGrants({ "external-send": true, "audio-device": true })).toEqual(canonical);
+		expect(normalizeGrants(() => ["external-send", "audio-device"])).toEqual(canonical);
+		expect(normalizeGrants(() => ({ "audio-device": true }))).toEqual({
+			"avatar-control": false,
+			"voice-output": true,
+			"external.send": false,
+		});
+		expect(normalizeGrants({ "avatar-control": true, "external-send": false })).toEqual({
+			"avatar-control": true,
+			"voice-output": false,
+			"external.send": false,
+		});
+		expect(normalizeGrants(["avatar-control", "not-a-grant", 42] as unknown as StreamGrantSource)).toEqual({
+			"avatar-control": true,
+			"voice-output": false,
+			"external.send": false,
+		});
+		expect(
+			normalizeGrants({ "unknown-alias": true, "external.send": "yes" } as unknown as StreamGrantSource),
+		).toEqual({ "avatar-control": false, "voice-output": false, "external.send": false });
+		expect(normalizeGrants(() => undefined)).toEqual({
+			"avatar-control": false,
+			"voice-output": false,
+			"external.send": false,
+		});
+
+		const { adapters } = mockAdapters();
+		const { host } = setup({ adapters, grants: { "audio-device": true, "external-send": true } });
+		const status = await callTool(host, STATUS_TOOL, {});
+		const details = status.details as unknown as StatusDetails;
+		expect(details.grants).toEqual(canonical);
+		const byId = Object.fromEntries(details.adapters.map(entry => [entry.id, entry]));
+		expect(byId.voice).toMatchObject({ granted: true, available: true, reason: "ready" });
+		expect(byId.live).toMatchObject({ granted: true, available: true, reason: "ready" });
+		expect(byId.companion).toMatchObject({ granted: false, available: false, reason: "host_grant_required" });
 	});
 
 	test("adapter failures and invalid adapter shapes degrade without throwing", async () => {

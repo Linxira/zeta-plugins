@@ -564,6 +564,28 @@ describe("stream director malformed events and memory recall hooks", () => {
 		expect(failing).toMatchObject({ available: false, items: [], reason: "adapter_error" });
 	});
 
+	test("recall hook accepts items, memory-layered hits, and bare arrays", () => {
+		const director = new StreamDirector({ now: () => 1_000 });
+		const layered = director.recall("layered", () => ({
+			hits: [
+				{ record: { content: "Layered memory" } },
+				{ content: "Flat memory" },
+				"String memory",
+			],
+		}));
+		expect(layered).toEqual({
+			available: true,
+			query: "layered",
+			items: ["Layered memory", "Flat memory", "String memory"],
+		});
+		const items = director.recall("items", () => ({ items: [{ text: "Text memory" }] }));
+		expect(items).toEqual({ available: true, query: "items", items: ["Text memory"] });
+		const bare = director.recall("bare", () => ["Bare memory"]);
+		expect(bare).toEqual({ available: true, query: "bare", items: ["Bare memory"] });
+		const emptyHits = director.recall("empty", () => ({ hits: [] }));
+		expect(emptyHits).toMatchObject({ available: true, items: [], reason: "no_results" });
+	});
+
 	test("plan and audience decisions attach memory recall context", () => {
 		const director = new StreamDirector({ now: () => 1_000 });
 		expect(

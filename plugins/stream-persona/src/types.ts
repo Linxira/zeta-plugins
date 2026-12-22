@@ -34,10 +34,23 @@ export interface PersonaProfile {
 export const STREAM_GRANTS = ["avatar-control", "voice-output", "external.send"] as const;
 export type StreamGrant = (typeof STREAM_GRANTS)[number];
 export type StreamGrantMap = Record<StreamGrant, boolean>;
+
+/**
+ * Host-config-only aliases. They are normalized exclusively when grants are
+ * read from Host wiring; tool arguments, event content, and prompt text can
+ * never grant a capability. Unknown aliases are ignored.
+ */
+export const GRANT_ALIASES = {
+	"external-send": "external.send",
+	"audio-device": "voice-output",
+} as const satisfies Record<string, StreamGrant>;
+export type StreamGrantAlias = keyof typeof GRANT_ALIASES;
+export type StreamGrantName = StreamGrant | StreamGrantAlias;
+
 export type StreamGrantSource =
-	| readonly StreamGrant[]
-	| Partial<StreamGrantMap>
-	| (() => readonly StreamGrant[] | Partial<StreamGrantMap> | undefined);
+	| readonly StreamGrantName[]
+	| Partial<Record<StreamGrantName, boolean>>
+	| (() => readonly StreamGrantName[] | Partial<Record<StreamGrantName, boolean>> | undefined);
 
 // ============================================================================
 // Action cue whitelist
