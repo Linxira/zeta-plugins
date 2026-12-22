@@ -109,7 +109,7 @@ for (const folder of pluginFolders()) {
 
 const catalog = {
 	schemaVersion: 1,
-	repository: "https://github.com/Linxira-OS/zeta-plugins",
+	repository: "https://github.com/Linxira/zeta-plugins",
 	distribution: { githubReleases: true, npm: false },
 	...(tag ? { tag } : {}),
 	plugins: records,
@@ -120,7 +120,7 @@ const rootPackage = JSON.parse(fs.readFileSync(path.join(root, "package.json"), 
 const marketplace = {
 	$schema: "https://anthropic.com/claude-code/marketplace.schema.json",
 	name: "zeta-official",
-	owner: { name: "Linxira-OS" },
+	owner: { name: "Linxira" },
 	metadata: {
 		description:
 			"Official Zeta plugins: voice, memory, research, companion 2D/3D, vision, notes, live connectors and livestream persona",
@@ -133,10 +133,10 @@ const marketplace = {
 		version: record.version,
 		...(record.category ? { category: record.category } : {}),
 		license: "MIT",
-		repository: "https://github.com/Linxira-OS/zeta-plugins",
+		repository: "https://github.com/Linxira/zeta-plugins",
 		source: {
 			source: "git-subdir",
-			url: "https://github.com/Linxira-OS/zeta-plugins.git",
+			url: "https://github.com/Linxira/zeta-plugins.git",
 			path: record.path,
 			ref: sourceRef,
 		},

@@ -1,7 +1,7 @@
 # Official plugin repository decisions
 
-- Repository: `Linxira-OS/zeta-plugins` (public). It is the official plugin monorepo; the Zeta core repository references it through the official marketplace catalog (`zeta-official`) rather than vendoring or submoduling plugin source.
-- Marketplace catalog: `.zeta-plugin/marketplace.json` at repo root; `zetacode plugin marketplace add Linxira-OS/zeta-plugins` discovers the plugins.
+- Repository: `Linxira/zeta-plugins` (public). It is the official plugin monorepo; the Zeta core repository references it through the official marketplace catalog (`zeta-official`) rather than vendoring or submoduling plugin source.
+- Marketplace catalog: `.zeta-plugin/marketplace.json` at repo root; `zetacode plugin marketplace add Linxira/zeta-plugins` discovers the plugins.
 - Distribution priority:
   1. GitHub Releases (`v*` / `plugin-<id>-v*` tags): per-plugin zip archives + `catalog.json` + `SHA256SUMS` + marketplace snapshot.
   2. npm publishing is intentionally deferred; manifests remain npm-compatible.

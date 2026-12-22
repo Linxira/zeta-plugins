@@ -1,11 +1,11 @@
 # Zeta Official Plugins
 
-Public monorepo for official Zeta plugins. The Zeta runtime, plugin loader, plugin lockfile and marketplace live in [`Linxira-OS/linxira-zeta`](https://github.com/Linxira-OS/linxira-zeta); this repository owns only official plugin implementations, tests, packaging and release artifacts.
+Public monorepo for official Zeta plugins. The Zeta runtime, plugin loader, plugin lockfile and marketplace live in [`Linxira/linxira-zeta`](https://github.com/Linxira/linxira-zeta); this repository owns only official plugin implementations, tests, packaging and release artifacts.
 
 ## Distribution
 
 - **Primary:** GitHub Releases (per-plugin zip artifacts, `catalog.json`, `marketplace.json`, `SHA256SUMS`). The release workflow never publishes to npm.
-- **Rolling catalog DB:** the scheduled `Refresh official plugin catalog DB` workflow validates/tests `main` and republishes `catalog.json`, `marketplace.json`, `SHA256SUMS` and plugin archives to the `plugin-db-latest` pre-release. `marketplace.json` uses `git-subdir` sources pointing at this repository so it can be added as a direct catalog URL or via `zetacode plugin marketplace add Linxira-OS/zeta-plugins`.
+- **Rolling catalog DB:** the scheduled `Refresh official plugin catalog DB` workflow validates/tests `main` and republishes `catalog.json`, `marketplace.json`, `SHA256SUMS` and plugin archives to the `plugin-db-latest` pre-release. `marketplace.json` uses `git-subdir` sources pointing at this repository so it can be added as a direct catalog URL or via `zetacode plugin marketplace add Linxira/zeta-plugins`.
 - **Deferred:** npm publishing (disabled for now to avoid per-package registry approval). The manifests stay npm-compatible so it can be enabled later without restructuring.
 - The Zeta repository references this repository through a pinned official-plugin catalog/pointer; it does not import plugin source at build time. Local development uses `zetacode plugin link <path>/plugins/<id>`.
 

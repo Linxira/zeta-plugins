@@ -4,7 +4,7 @@ Guide for agents working in the official Zeta plugin monorepo. Read [README.md](
 
 ## Repository purpose and layout
 
-This repository contains official Zeta plugin implementations, their tests, and release packaging. The Zeta runtime, plugin loader, and marketplace client live in `Linxira-OS/linxira-zeta`.
+This repository contains official Zeta plugin implementations, their tests, and release packaging. The Zeta runtime, plugin loader, and marketplace client live in `Linxira/linxira-zeta`.
 
 - `plugins/<id>/` — one independent plugin package per folder. Each has `package.json` (with the `zeta` manifest), `index.ts`, `plugin.json`, `locales/en.json` + `locales/zh.json`, `README.md`, and offline tests.
 - `.zeta-plugin/marketplace.json` — official catalog snapshot.
