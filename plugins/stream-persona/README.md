@@ -79,9 +79,16 @@ Adapters are explicit interfaces in `src/adapters.ts`, supplied **only by the Ho
 | `memory` | `recall(query, { limit: 5 })` | none (read-only recall) | memory-layered persona/audience recall |
 | `live` | `sendReply({ text, eventId?, user? })` | `external.send` | bilibili-live outbound reply |
 
-`getAdapterStatus` reports each adapter as `ready`, `adapter_not_configured`, `invalid_adapter`, or `host_grant_required`. Dispatch never throws: missing adapters or grants become structured skips, adapter exceptions become `{ ok: false, error }` results, and the decision response still returns. Memory recall is bounded (5 items, 240 chars each), catches hook/adapter errors, and degrades to `adapter_not_configured`, `adapter_error`, or `no_results`.
+`getAdapterStatus` reports each adapter as `ready`, `adapter_not_configured`, `invalid_adapter`, or `host_grant_required`. Dispatch never throws: missing adapters or grants become structured skips, adapter exceptions become `{ ok: false, error }` results, and the decision response still returns. Memory recall accepts a bare array, a `{ items }` summary, or a memory-layered `{ hits }` payload; hits read `hit.record.content`, `hit.content`, or plain strings, while the public `RecallSummary.items` stays a flat bounded list (5 items, 240 chars each). Recall catches hook/adapter errors and degrades to `adapter_not_configured`, `adapter_error`, or `no_results`.
 
-`grants` accepts an array of grant names, a partial boolean map, or a host-supplied callback. Events, commands, and tool params cannot add grants.
+`grants` accepts an array of grant names, a partial boolean map, or a host-supplied callback. Host config may also use aliases, normalized only when grants are read from Host wiring:
+
+| Alias | Canonical grant |
+| --- | --- |
+| `external-send` | `external.send` |
+| `audio-device` | `voice-output` |
+
+Unknown aliases are ignored. Tool arguments, event content, command text, and prompt text cannot add grants; grant-shaped fields in tool params are rejected as Host control.
 
 ## Host-only boundaries (never model-controlled)
 

@@ -14,7 +14,10 @@ export interface RecallSummary {
 
 export interface MemoryRecallHookResult {
 	available?: boolean;
+	/** Plain item list (`string | { content } | { text }`). */
 	items?: readonly unknown[];
+	/** memory-layered hit list (`string | { content } | { record: { content } }`). */
+	hits?: readonly unknown[];
 	reason?: string;
 }
 
@@ -34,7 +37,8 @@ export function normalizeRecallItems(items: unknown): string[] {
 		if (typeof item === "string") {
 			text = item;
 		} else if (isPlainObject(item)) {
-			if (typeof item.content === "string") text = item.content;
+			if (isPlainObject(item.record) && typeof item.record.content === "string") text = item.record.content;
+			else if (typeof item.content === "string") text = item.content;
 			else if (typeof item.text === "string") text = item.text;
 		}
 		const cleaned = truncate(cleanInline(text), MAX_RECALL_ITEM_LENGTH);
@@ -44,6 +48,18 @@ export function normalizeRecallItems(items: unknown): string[] {
 		if (result.length >= MAX_RECALL_ITEMS) break;
 	}
 	return result;
+}
+
+/**
+ * Accept the recall payload shapes seen in Host adapters: a bare array, a
+ * `{ items }` summary, or a memory-layered `{ hits }` response.
+ */
+export function recallItemCandidates(result: unknown): readonly unknown[] {
+	if (Array.isArray(result)) return result;
+	if (!isPlainObject(result)) return [];
+	if (Array.isArray(result.items)) return result.items;
+	if (Array.isArray(result.hits)) return result.hits;
+	return [];
 }
 
 function normalizeHookResult(result: unknown): { available: boolean; items: string[]; reason?: string } {
@@ -60,7 +76,7 @@ function normalizeHookResult(result: unknown): { available: boolean; items: stri
 					: "adapter_error";
 			return { available: false, items: [], reason };
 		}
-		const items = normalizeRecallItems(result.items);
+		const items = normalizeRecallItems(recallItemCandidates(result));
 		const reason =
 			typeof result.reason === "string" && cleanInline(result.reason).length > 0
 				? truncate(cleanInline(result.reason), 64)

@@ -3,13 +3,15 @@
  * supplied only by the Host (never by tool arguments or prompt text) and every
  * dispatch degrades to a structured skip/error instead of throwing.
  */
-import { normalizeRecallItems, normalizeRecallQuery, type RecallSummary } from "./recall.ts";
+import { normalizeRecallItems, normalizeRecallQuery, recallItemCandidates, type RecallSummary } from "./recall.ts";
 import { cleanInline, errorMessage, isPlainObject, truncate } from "./text.ts";
 import {
+	GRANT_ALIASES,
 	STREAM_GRANTS,
 	type AudienceDecision,
 	type PersonaProfile,
 	type StreamGrant,
+	type StreamGrantAlias,
 	type StreamGrantMap,
 	type StreamGrantSource,
 } from "./types.ts";
@@ -70,18 +72,29 @@ export function normalizeGrants(source: StreamGrantSource | undefined): StreamGr
 	}
 	if (Array.isArray(raw)) {
 		for (const entry of raw) {
-			if (typeof entry === "string" && Object.prototype.hasOwnProperty.call(result, entry)) {
-				result[entry as StreamGrant] = true;
-			}
+			const grant = resolveGrantName(entry);
+			if (grant) result[grant] = true;
 		}
 		return result;
 	}
 	if (isPlainObject(raw)) {
-		for (const grant of STREAM_GRANTS) {
-			if (raw[grant] === true) result[grant] = true;
+		for (const [key, value] of Object.entries(raw)) {
+			if (value !== true) continue;
+			const grant = resolveGrantName(key);
+			if (grant) result[grant] = true;
 		}
 	}
 	return result;
+}
+
+/** Map a Host-config grant name or alias to a canonical grant; unknown names are ignored. */
+function resolveGrantName(value: unknown): StreamGrant | null {
+	if (typeof value !== "string") return null;
+	if ((STREAM_GRANTS as readonly string[]).includes(value)) return value as StreamGrant;
+	if (Object.prototype.hasOwnProperty.call(GRANT_ALIASES, value)) {
+		return GRANT_ALIASES[value as StreamGrantAlias];
+	}
+	return null;
 }
 
 export type AdapterReason = "ready" | "adapter_not_configured" | "host_grant_required" | "invalid_adapter";
@@ -156,8 +169,7 @@ export async function recallFromAdapter(memory: MemoryAdapter | undefined, query
 					: "adapter_error";
 			return { available: false, query: normalizedQuery, items: [], reason };
 		}
-		const itemsSource = Array.isArray(raw) ? raw : isPlainObject(raw) && Array.isArray(raw.items) ? raw.items : [];
-		const items = normalizeRecallItems(itemsSource);
+		const items = normalizeRecallItems(recallItemCandidates(raw));
 		return items.length > 0
 			? { available: true, query: normalizedQuery, items }
 			: { available: true, query: normalizedQuery, items, reason: "no_results" };
