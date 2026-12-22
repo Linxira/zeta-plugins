@@ -84,6 +84,7 @@ export type VoiceOperationResult<T extends object = Record<never, never>> =
 	| { ok: false; error: VoiceError; state: VoiceSessionState };
 
 export type StartListeningResult = VoiceOperationResult<{ turnId: number }>;
+export type BeginResponseResult = VoiceOperationResult<{ turnId: number }>;
 export type IngestTranscriptResult = VoiceOperationResult<{ transcript: NormalizedTranscript }>;
 export type TranscribeResult = VoiceOperationResult<{ transcript: NormalizedTranscript }>;
 export type SpeakResult = VoiceOperationResult<{
@@ -557,6 +558,35 @@ export class VoiceRealtimeRuntime {
 		}
 		const begun = await this.beginCapture(adapter, turnId);
 		if (!begun.ok) return fail(begun.error, this.snapshot());
+		return { ok: true, state: this.snapshot(), turnId };
+	}
+
+	/**
+	 * Start a Host-directed response turn without a user transcript. This is the
+	 * handshake used by stream personas and other non-microphone callers: idle
+	 * (or listening) moves to thinking, then `speak` can synthesize. Calling it
+	 * while already thinking is idempotent. Speaking requires `response_ready`
+	 * from `speak`, exactly like a transcript-driven turn.
+	 */
+	async beginResponse(): Promise<BeginResponseResult> {
+		const adapter = this.getAdapter();
+		const transition = transitionVoiceState(this.state, { type: "begin_response" });
+		if (!transition.ok) {
+			return fail(
+				{
+					code: "invalid_state",
+					message: transition.reason ?? "Cannot begin a response",
+					state: this.state.state,
+				},
+				this.snapshot(),
+			);
+		}
+		this.state = transition.state;
+		await this.applyEffects(transition.effects, adapter, "begin_response");
+		const turnId = this.state.activeTurnId ?? this.state.turnId;
+		if (this.state.state !== "thinking" || this.state.activeTurnId !== turnId) {
+			return fail({ code: "cancelled", message: "Response turn was cancelled" }, this.snapshot());
+		}
 		return { ok: true, state: this.snapshot(), turnId };
 	}
 

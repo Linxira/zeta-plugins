@@ -24,3 +24,5 @@ jobs:
         run: bun test plugins
       - name: Test page server
         run: bun run test:pages
+      - name: Test voice-stream bridge
+        run: bun run test:bridge

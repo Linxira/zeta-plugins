@@ -341,6 +341,30 @@ describe("transcription", () => {
 });
 
 describe("speaking", () => {
+	test("beginResponse starts a Host-directed thinking turn before speak", async () => {
+		const { adapter } = createMockAdapter();
+		const { runtime } = createRuntime({ adapter, grants: ["audio-device"] });
+
+		const idleSpeak = await runtime.speak("hello");
+		expect(idleSpeak.ok).toBe(false);
+
+		const begun = await runtime.beginResponse();
+		expect(begun.ok).toBe(true);
+		if (!begun.ok) throw new Error(begun.error.message);
+		expect(begun.state.state).toBe("thinking");
+		expect(begun.turnId).toBe(1);
+
+		const again = await runtime.beginResponse();
+		expect(again.ok).toBe(true);
+		if (again.ok) expect(again.turnId).toBe(1);
+
+		const spoken = await runtime.speak("stream line");
+		expect(spoken.ok).toBe(true);
+		if (!spoken.ok) throw new Error(spoken.error.message);
+		expect(spoken.state.state).toBe("idle");
+		expect(spoken.timeline.text).toBe("stream line");
+	});
+
 	test("requires thinking state and plans/synthesizes/plays normalized chunks", async () => {
 		const { adapter, calls } = createMockAdapter();
 		const { runtime, setGrants } = createRuntime({ adapter, grants: ["microphone"] });

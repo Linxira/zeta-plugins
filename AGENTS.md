@@ -9,6 +9,7 @@ This repository contains official Zeta plugin implementations, their tests, and 
 - `plugins/<id>/` — one independent plugin package per folder. Each has `package.json` (with the `zeta` manifest), `index.ts`, `plugin.json`, `locales/en.json` + `locales/zh.json`, `README.md`, and offline tests.
 - `.zeta-plugin/marketplace.json` — official catalog snapshot.
 - `packages/page-server/` — shared loopback page server and port broker for plugin HTML pages; not a plugin.
+- `packages/voice-stream-bridge/` — Host glue connecting voice-realtime state/grants/speech to stream-persona; not a plugin.
 - `scripts/` — manifest checks and release packaging.
 - `.github/workflows/` — CI, rolling catalog, and release workflows.
 - Root `package.json` — Bun workspace and integration commands.
@@ -36,9 +37,10 @@ Run from the repo root:
 1. `bun run check` — validates every plugin manifest and the marketplace catalog.
 2. `bun test plugins` — runs the offline plugin suites.
 3. `bun run test:pages` — runs the page-server suites.
-4. `bun run package` — builds plugin archives plus `catalog.json`, `marketplace.json`, and `SHA256SUMS` under `dist/release/`.
-5. Verify the generated catalog and marketplace entries, archives, and SHA-256 sums.
-6. Tag only after explicit release approval. Do not invent release dates or describe anything as published before a release exists.
+4. `bun run test:bridge` — runs the voice-stream bridge suites.
+5. `bun run package` — builds plugin archives plus `catalog.json`, `marketplace.json`, and `SHA256SUMS` under `dist/release/`.
+6. Verify the generated catalog and marketplace entries, archives, and SHA-256 sums.
+7. Tag only after explicit release approval. Do not invent release dates or describe anything as published before a release exists.
 
 ## New plugin checklist
 

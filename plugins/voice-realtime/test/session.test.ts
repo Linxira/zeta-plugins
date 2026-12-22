@@ -64,6 +64,31 @@ describe("voice session reducer", () => {
 		expect(finished.state).toMatchObject({ state: "idle", activeTurnId: null, turnId: 1 });
 	});
 
+	test("begin_response starts a Host-directed thinking turn", () => {
+		const idle = createInitialVoiceState();
+		const begun = mustTransition(idle, { type: "begin_response" });
+		expect(begun.state).toMatchObject({
+			state: "thinking",
+			turnId: 1,
+			activeTurnId: 1,
+			lastTranscript: null,
+		});
+		expect(begun.effects).toEqual([]);
+
+		const idempotent = mustTransition(begun.state, { type: "begin_response" });
+		expect(idempotent.state).toBe(begun.state);
+		expect(idempotent.effects).toEqual([]);
+
+		const listening = toListening();
+		const fromListening = mustTransition(listening, { type: "begin_response" });
+		expect(fromListening.state.state).toBe("thinking");
+		expect(fromListening.state.activeTurnId).toBe(listening.activeTurnId);
+		expect(fromListening.effects).toEqual(["stop-capture"]);
+
+		const speaking = toSpeaking();
+		expect(transitionVoiceState(speaking, { type: "begin_response" }).ok).toBe(false);
+	});
+
 	test("supports utterance_end followed by a final transcript while thinking", () => {
 		const listening = toListening();
 		const ended = mustTransition(listening, { type: "utterance_end" });

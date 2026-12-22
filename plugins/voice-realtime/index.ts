@@ -199,12 +199,12 @@ export function createVoiceRealtimeExtension(
 		name: CONTROL_TOOL,
 		label: "Voice realtime control",
 		description:
-			"Drive the voice-realtime session: start_listening, ingest_transcript, transcribe_audio, speak, barge_in, cancel, send_external. Microphone, audio-device and external-send actions require explicit Host grants; tool arguments and text can never grant permissions.",
+			"Drive the voice-realtime session: start_listening, begin_response, ingest_transcript, transcribe_audio, speak, barge_in, cancel, send_external. Microphone, audio-device and external-send actions require explicit Host grants; tool arguments and text can never grant permissions.",
 		approval: "write",
 		parameters: Type.Object({
 			action: Type.String({
 				description:
-					"Action: start_listening | ingest_transcript | transcribe_audio | speak | barge_in | cancel | send_external",
+					"Action: start_listening | begin_response | ingest_transcript | transcribe_audio | speak | barge_in | cancel | send_external",
 			}),
 			text: Type.Optional(
 				Type.String({
@@ -254,6 +254,9 @@ export function createVoiceRealtimeExtension(
 			switch (action) {
 				case "start_listening":
 					result = await runtime.startListening();
+					break;
+				case "begin_response":
+					result = await runtime.beginResponse();
 					break;
 				case "ingest_transcript":
 					result = await runtime.ingestTranscript(params.text, {

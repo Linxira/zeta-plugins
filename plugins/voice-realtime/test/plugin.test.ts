@@ -511,6 +511,45 @@ describe("voice-realtime slash command", () => {
 	});
 });
 
+	test("begin_response enters a Host-directed thinking turn without a transcript", async () => {
+		const { adapter, calls } = createMockAdapter();
+		const { api, tools } = fakeHost();
+		createVoiceRealtimeExtension(api, {
+			adapter,
+			grants: ["audio-device"],
+			now: () => 1000,
+		});
+		const { ctx } = fakeContext();
+		const controlTool = tools.get(CONTROL_TOOL)!;
+
+		const begun = await controlTool.execute(
+			"call-1",
+			{ action: "begin_response" },
+			undefined,
+			undefined,
+			ctx,
+		);
+		expect(begun.details).toMatchObject({
+			ok: true,
+			state: { state: "thinking", activeTurnId: 1 },
+			turnId: 1,
+		});
+		expect(calls.synthesize).toHaveLength(0);
+
+		const spoken = await controlTool.execute(
+			"call-2",
+			{ action: "speak", text: "stream line" },
+			undefined,
+			undefined,
+			ctx,
+		);
+		expect(spoken.details).toMatchObject({
+			ok: true,
+			state: { state: "idle" },
+			timeline: { text: "stream line" },
+		});
+	});
+
 describe("voice-realtime static contract", () => {
 	test("plugin logic imports only local modules and the Host type, with no direct I/O", () => {
 		const sourceFiles = [

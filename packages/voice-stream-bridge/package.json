@@ -1,0 +1,15 @@
+{
+	"name": "@linxiraos/zeta-voice-stream-bridge",
+	"version": "0.0.1",
+	"private": true,
+	"description": "Host glue connecting voice-realtime state/grants/speech to stream-persona's voice adapter.",
+	"type": "module",
+	"license": "MIT",
+	"types": "./src/index.ts",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"test": "bun test"
+	}
+}

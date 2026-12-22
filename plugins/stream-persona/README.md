@@ -120,6 +120,8 @@ export default plugin;
 
 `createStreamPersonaExtension(pi, options)` accepts the same config per extension instance (used by tests and programmatic hosts) and returns `{ director }`. The default factory reads `configureStreamPersona` dynamically for adapters/grants/clock.
 
+For the real voice sibling, use `packages/voice-stream-bridge` as the `voice` adapter. It calls `voice-realtime`'s `beginResponse()`, checks the stream `voice-output` grant, forwards the returned `SpeechTimeline` to the companion performance layer, and maps pause/safe-mode/stop to `cancel()`.
+
 ## Tests
 
 ```bash

@@ -44,6 +44,7 @@ zetacode plugin link plugins/voice-realtime
   calls models, devices or the network.
 - **`voice_realtime_control`** (`approval: "write"`) — actions:
   - `start_listening` → requires the `microphone` grant and adapter `startCapture`
+  - `begin_response` → starts a Host-directed response turn from `idle`/`listening` (moves to `thinking`); idempotent while thinking. Used by stream-persona through the voice-stream bridge; no transcript or microphone grant is required.
   - `ingest_transcript` (`text`, optional `final`, `language`) → partial/final transcript events
   - `transcribe_audio` (`audio`, optional format/sample rate/channels/language/prompt) → requires the `dictation` role; the `microphone` grant when the session is `listening`; `external-send` when the role is external
   - `speak` (`text`, optional voice/format/sample rate/speed/language) → requires the `speech` role; `audio-device`; `external-send` when the role is external. Successful results include the `timeline` used for lip-sync
@@ -67,6 +68,11 @@ pauses, 2048 envelope samples, `envelopeStepMs` 10–2000.
 `runtime.speak(...)` returns the timeline on success, estimated from the spoken
 text. Host code can pass `RuntimeEnv.timeline` (same shape as timeline tool
 input) to supply exact timing; malformed input falls back to the text estimate.
+
+For a stream persona, use `packages/voice-stream-bridge`: it calls
+`beginResponse()`, checks the stream `voice-output` grant, forwards the
+resulting timeline to the companion performance layer, and syncs pause/
+safe-mode/stop to `cancel()`.
 
 ### Slash command
 

@@ -46,6 +46,17 @@ preferred port is busy, and serves only each page's own directory (not the whole
 plugin package). Token mounts accept `?token=`, `x-zeta-page-token`, or the
 `zeta_page_token` cookie. `bun run test:pages` runs the page-server suite.
 
+## Voice-stream bridge
+
+`packages/voice-stream-bridge` is the Host-side glue between `voice-realtime`
+and `stream-persona`: it starts a Host-directed voice response turn, checks the
+stream `voice-output` grant, forwards the returned speech timeline to the
+companion performance layer, and cancels voice on pause/safe-mode/stop.
+
+```bash
+bun run test:bridge
+```
+
 ## License
 
 MIT (same license family as Zeta packages). Third-party reference projects are not vendored into this repository.

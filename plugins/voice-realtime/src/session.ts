@@ -18,6 +18,7 @@ export type VoiceEffect = "start-capture" | "stop-capture" | "stop-playback" | "
 
 export type VoiceStateEvent =
 	| { type: "start_listening" }
+	| { type: "begin_response" }
 	| { type: "transcript_partial"; text: string }
 	| { type: "utterance_end" }
 	| { type: "transcript_final"; text: string }
@@ -91,6 +92,30 @@ export function transitionVoiceState(state: VoiceSessionState, event: VoiceState
 				},
 				["start-capture"],
 			);
+		}
+		case "begin_response": {
+			if (state.state === "thinking") return accepted(state);
+			if (state.state === "idle") {
+				const turnId = state.turnId + 1;
+				return accepted(
+					{
+						...state,
+						state: "thinking",
+						turnId,
+						activeTurnId: turnId,
+						lastTranscript: null,
+						lastError: null,
+					},
+					[],
+				);
+			}
+			if (state.state === "listening") {
+				return accepted(
+					{ ...state, state: "thinking", lastError: null },
+					["stop-capture"],
+				);
+			}
+			return rejected(state, `cannot begin a response while ${state.state}`);
 		}
 		case "transcript_partial": {
 			if (state.state !== "listening") return rejected(state, `partial transcript ignored while ${state.state}`);

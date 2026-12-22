@@ -13,6 +13,7 @@
     "test": "bun test plugins",
     "test:pages": "bun test packages/page-server",
     "pages": "bun packages/page-server/src/cli.ts",
-    "package": "bun scripts/package-plugins.ts"
+    "package": "bun scripts/package-plugins.ts",
+    "test:bridge": "bun test packages/voice-stream-bridge"
   }
 }
