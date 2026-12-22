@@ -1,5 +1,6 @@
 {
   "name": "@linxiraos/zeta-page-server",
+  "private": true,
   "version": "0.0.1",
   "description": "Loopback host page server for plugin HTML panels, with token auth and an in-process port broker.",
   "type": "module",

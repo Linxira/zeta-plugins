@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { startPageServer } from "../src/server";
-import type { PageMount, PageServerHandle } from "../src/types";
+import type { PageMount, PageServerHandle, PageServerOptions } from "../src/types";
 import { baseUrl, makeTempDir, removeDir, writeFixture } from "./helpers";
 
 const directories: string[] = [];
@@ -23,8 +23,17 @@ function fixture(): { root: string; secret: string } {
   return { root, secret: writeFixture(directory, "secret.txt", "top secret") };
 }
 
-function start(mounts: PageMount[], token?: string): PageServerHandle {
-  const handle = startPageServer({ port: 0, mounts, ...(token !== undefined ? { token } : {}) });
+function start(
+  mounts: PageMount[],
+  token?: string,
+  options: Pick<PageServerOptions, "host" | "allowForeignHost"> = {},
+): PageServerHandle {
+  const handle = startPageServer({
+    port: 0,
+    mounts,
+    ...(token !== undefined ? { token } : {}),
+    ...options,
+  });
   handles.push(handle);
   return handle;
 }
@@ -79,6 +88,94 @@ describe("health and status", () => {
       expect(response.status).toBe(405);
       expect(response.headers.get("allow")).toBe("GET, HEAD");
     }
+  });
+});
+
+describe("host header protection", () => {
+  function health(handle: PageServerHandle, host: string): Promise<Response> {
+    return fetch(`${baseUrl(handle.port)}/healthz`, { headers: { host } });
+  }
+
+  test("accepts loopback Host headers on a loopback binding", async () => {
+    const { root } = fixture();
+    const handle = start([demoMount(root)]);
+
+    for (const host of [
+      "127.0.0.1",
+      `127.0.0.1:${handle.port}`,
+      "127.0.0.2",
+      "localhost",
+      `localhost:${handle.port}`,
+      "LOCALHOST",
+      "app.localhost",
+      "localhost.",
+      "[::1]",
+      `[::1]:${handle.port}`,
+      "[::ffff:127.0.0.1]",
+    ]) {
+      const response = await health(handle, host);
+      expect(response.status).toBe(200);
+    }
+  });
+
+  test("rejects foreign Host headers", async () => {
+    const { root } = fixture();
+    const handle = start([demoMount(root)]);
+
+    for (const host of [
+      "evil.example",
+      `evil.example:${handle.port}`,
+      "localhost.evil.example",
+      "127.0.0.1.evil.example",
+      "127.0.0.1@evil.example",
+      "[::2]",
+    ]) {
+      const response = await health(handle, host);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "forbidden" });
+    }
+  });
+
+  test("protects health, status, and plugin pages", async () => {
+    const { root } = fixture();
+    const handle = start([demoMount(root)]);
+
+    for (const pathname of ["/healthz", "/status", "/plugins/demo", "/plugins/demo/index.html"]) {
+      const response = await fetch(`${baseUrl(handle.port)}${pathname}`, {
+        headers: { host: "evil.example" },
+      });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ error: "forbidden" });
+    }
+  });
+
+  test("rejects empty and malformed Host headers", async () => {
+    const { root } = fixture();
+    const handle = start([demoMount(root)]);
+
+    for (const host of ["", "localhost:", "localhost:not-a-port", "[::1"]) {
+      const response = await health(handle, host);
+      expect(response.status).toBe(403);
+    }
+  });
+
+  test("allowForeignHost disables the check", async () => {
+    const { root } = fixture();
+    const handle = start([demoMount(root)], undefined, { allowForeignHost: true });
+
+    expect((await health(handle, "evil.example")).status).toBe(200);
+    const page = await fetch(`${baseUrl(handle.port)}/plugins/demo/index.html`, {
+      headers: { host: "evil.example" },
+    });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("demo page");
+  });
+
+  test("skips the check for non-loopback bindings", async () => {
+    const { root } = fixture();
+    const handle = start([demoMount(root)], undefined, { host: "0.0.0.0" });
+
+    expect((await health(handle, "evil.example")).status).toBe(200);
   });
 });
 
@@ -290,6 +387,9 @@ describe("mount lifecycle and failures", () => {
     expect(() =>
       startPageServer({ port: 0, token: "" }),
     ).toThrow(TypeError);
+    expect(() => startPageServer({ port: 0, allowForeignHost: "yes" as never })).toThrow(
+      TypeError,
+    );
     expect(() => startPageServer({ port: 70000 })).toThrow(RangeError);
   });
 });

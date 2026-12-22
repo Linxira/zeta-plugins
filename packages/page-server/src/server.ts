@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import path from "node:path";
+import { isLoopbackHost, isLoopbackHostHeader } from "./host";
 import { mimeTypeForPath } from "./mime";
 import { isValidPluginId, normalizeRelativePath, resolveStaticPath } from "./paths";
 import { PortBroker } from "./port-broker";
@@ -160,6 +161,19 @@ export function startPageServer(options: PageServerOptions = {}): PageServerHand
     }
   }
 
+  if (
+    options.allowForeignHost !== undefined &&
+    typeof options.allowForeignHost !== "boolean"
+  ) {
+    throw new TypeError("allowForeignHost must be a boolean when provided");
+  }
+
+  // Loopback binds are reachable from any web page through DNS rebinding, so
+  // a loopback Host header is required unless the operator opts out or binds
+  // to a non-loopback interface on purpose.
+  const enforceLoopbackHost =
+    options.allowForeignHost !== true && isLoopbackHost(host);
+
   const mounts = new Map<string, ResolvedMount>();
   for (const mount of options.mounts ?? []) {
     const resolved = resolveMount(mount);
@@ -177,6 +191,10 @@ export function startPageServer(options: PageServerOptions = {}): PageServerHand
 
   const route = (request: Request): Response => {
     const method = request.method.toUpperCase();
+    if (enforceLoopbackHost && !isLoopbackHostHeader(request.headers.get("host"))) {
+      return forbidden(method);
+    }
+
     let url: URL;
     try {
       url = new URL(request.url);
