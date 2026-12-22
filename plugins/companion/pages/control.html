@@ -117,6 +117,10 @@
 				resize: vertical;
 				min-height: 66px;
 			}
+			.hint {
+				color: var(--muted);
+				font-size: 11px;
+			}
 			input[type="range"] {
 				width: 100%;
 				accent-color: var(--accent);
@@ -264,6 +268,18 @@
 					<label for="speech-duration">Duration (ms, blank = deterministic estimate)</label>
 					<input id="speech-duration" type="number" min="1" max="30000" step="1" placeholder="auto" />
 				</div>
+				<div class="field">
+					<label for="speech-timeline">SpeechTimeline JSON (optional, overrides text and duration)</label>
+					<textarea
+						id="speech-timeline"
+						rows="5"
+						placeholder='{"startMs": 0, "durationMs": 1800, "text": "Hello", "visemes": [{"atMs": 80, "viseme": "ih"}]}'
+					></textarea>
+					<span class="hint"
+						>Paste a renderer-neutral SpeechTimeline object; when present it is sent as
+						<code>speech</code> instead of the text fields.</span
+					>
+				</div>
 
 				<h2>Adapter</h2>
 				<div class="field">
@@ -336,6 +352,7 @@
 				var vrmJson = byId("vrm-json");
 				var textInput = byId("speech-text");
 				var durationInput = byId("speech-duration");
+				var timelineInput = byId("speech-timeline");
 				var gazeSelect = byId("gaze");
 				var gestureSelect = byId("gesture");
 				var profileSelect = byId("profile");
@@ -637,11 +654,20 @@
 					if (action === "speak") {
 						demo.time = 0;
 						demo.speaking = true;
-						var text = typeof payload.text === "string" ? payload.text : "";
+						var timeline =
+							payload.speech && typeof payload.speech === "object" ? payload.speech : null;
+						var text =
+							typeof payload.text === "string"
+								? payload.text
+								: timeline && typeof timeline.text === "string"
+									? timeline.text
+									: "";
 						demo.speakUntil =
 							typeof payload.durationMs === "number" && payload.durationMs > 0
 								? payload.durationMs
-								: Math.max(450, Math.round(240 + text.length * 64));
+								: timeline && typeof timeline.durationMs === "number" && timeline.durationMs > 0
+									? timeline.durationMs
+									: Math.max(450, Math.round(240 + text.length * 64));
 						demoTick(0);
 					} else if (action === "stop") {
 						demo.speaking = false;
@@ -857,9 +883,29 @@
 				});
 
 				byId("speak").addEventListener("click", function () {
+					var timelineRaw = timelineInput.value.trim();
+					if (timelineRaw) {
+						var timeline;
+						try {
+							timeline = JSON.parse(timelineRaw);
+						} catch (error) {
+							// Parse errors stay local: the tool is not called with invalid JSON.
+							setStatus(
+								"Timeline JSON parse error: " +
+									(error && typeof error.message === "string" ? error.message : "invalid JSON")
+							);
+							return;
+						}
+						if (!timeline || typeof timeline !== "object" || Array.isArray(timeline)) {
+							setStatus("Timeline JSON must be a SpeechTimeline object.");
+							return;
+						}
+						callPerformance(withProfile({ action: "speak", speech: timeline }));
+						return;
+					}
 					var text = textInput.value.trim();
 					if (!text) {
-						setStatus("Enter speech text first.");
+						setStatus("Enter speech text or paste a SpeechTimeline JSON object first.");
 						return;
 					}
 					var payload = withProfile({ action: "speak", text: text });

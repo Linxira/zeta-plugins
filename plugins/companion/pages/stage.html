@@ -35,6 +35,12 @@
 			and it makes no network requests. The transparent fullscreen canvas is
 			designed for an OBS browser source and adapts to 16:9, 9:16, and other
 			window shapes.
+
+			Frame delivery is selected with ?transport=push|poll|demo (default: poll).
+			poll ticks companion_performance through the host bridge, push draws the
+			demo until a host pushes a frame with window.__zetaStage.update(frame),
+			and demo never calls the bridge. The resolved mode is exposed as
+			window.__zetaStage.transport and as the data-transport attribute.
 		-->
 		<canvas
 			id="stage"
@@ -52,7 +58,33 @@
 
 				var FRAME_INTERVAL_MS = 33;
 				var BRIDGE_RETRY_MS = 1500;
+				var HOST_PUSH_WINDOW_MS = 1000;
 				var VISEME_IDS = ["sil", "aa", "ih", "ou", "ee", "oh"];
+				var TRANSPORT_MODES = ["push", "poll", "demo"];
+				var DEFAULT_TRANSPORT = "poll";
+
+				// ?transport=push|poll|demo selects where frames come from.
+				function parseTransport() {
+					try {
+						var search =
+							window.location && typeof window.location.search === "string"
+								? window.location.search
+								: "";
+						var requested = new URLSearchParams(search).get("transport");
+						if (requested) {
+							requested = requested.toLowerCase();
+							for (var index = 0; index < TRANSPORT_MODES.length; index += 1) {
+								if (TRANSPORT_MODES[index] === requested) return requested;
+							}
+						}
+					} catch (error) {
+						// Unknown modes and unparseable query strings fall back to poll.
+					}
+					return DEFAULT_TRANSPORT;
+				}
+
+				var TRANSPORT = parseTransport();
+				document.documentElement.setAttribute("data-transport", TRANSPORT);
 
 				var state = {
 					frame: demoFrame(0),
@@ -570,6 +602,7 @@
 				}
 
 				function requestHostFrame(deltaMs) {
+					if (TRANSPORT !== "poll") return;
 					var bridge = getBridge();
 					if (!bridge) return;
 					try {
@@ -601,7 +634,13 @@
 
 				function updateFrame(timeMs) {
 					// Host-pushed frames win briefly so a host renderer can drive the stage.
-					if (timeMs - state.lastHostPushAt < 1000) return;
+					if (TRANSPORT !== "demo" && timeMs - state.lastHostPushAt < HOST_PUSH_WINDOW_MS) return;
+					if (TRANSPORT !== "poll") {
+						// push/demo never tick the tool: draw the deterministic demo until a host pushes.
+						state.frame = demoFrame(timeMs);
+						state.source = "demo";
+						return;
+					}
 					var bridge = getBridge();
 					if (!bridge || timeMs < state.bridgeRetryAt) {
 						state.frame = demoFrame(timeMs);
@@ -632,7 +671,7 @@
 						// Respect reduced motion: one static frame, plus explicit host pushes.
 						state.frame = demoFrame(0);
 						state.source = "demo";
-						if (getBridge()) {
+						if (TRANSPORT === "poll" && getBridge()) {
 							state.inFlight = true;
 							requestHostFrame(0);
 						}
@@ -651,18 +690,24 @@
 					}
 				}
 
-				// window.__zetaStage.update(frame) lets a host push a PerformanceFrame directly.
+				// window.__zetaStage.update(frame) (alias .push) lets a host push a
+				// PerformanceFrame directly. Demo transport ignores host pushes.
+				function pushFrame(next) {
+					if (TRANSPORT === "demo") return false;
+					if (!next || typeof next !== "object") return false;
+					var candidate = next.frame && typeof next.frame === "object" ? next.frame : next;
+					state.frame = candidate;
+					state.source = "host";
+					state.lastHostPushAt = now();
+					draw();
+					return true;
+				}
+
 				window.__zetaStage = {
 					previewShell: true,
-					update: function (next) {
-						if (!next || typeof next !== "object") return false;
-						var candidate = next.frame && typeof next.frame === "object" ? next.frame : next;
-						state.frame = candidate;
-						state.source = "host";
-						state.lastHostPushAt = now();
-						draw();
-						return true;
-					},
+					transport: TRANSPORT,
+					update: pushFrame,
+					push: pushFrame,
 					get frame() {
 						return state.frame;
 					},
