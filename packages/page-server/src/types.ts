@@ -35,6 +35,13 @@ export interface PageServerOptions {
    * `urlFor`.
    */
   readonly token?: string;
+  /**
+   * Accept requests whose `Host` header is not loopback while bound to a
+   * loopback address. Defaults to `false`. Enabling this reopens the
+   * DNS-rebinding exposure that the default check closes; it has no effect
+   * when the server is bound to a non-loopback address.
+   */
+  readonly allowForeignHost?: boolean;
   /** Initial mounts. Later calls to `mount` may add or replace entries. */
   readonly mounts?: readonly PageMount[];
 }

@@ -51,7 +51,10 @@ await server.stop();
 - `unmount(pluginId)` — remove a mount, returning whether it existed.
 - `stop()` — stop the HTTP server and release the port lease.
 
-`PageServerOptions` accepts `host`, `port`, `token`, and initial `mounts`.
+`PageServerOptions` accepts `host`, `port`, `token`, initial `mounts`, and
+`allowForeignHost` (default `false`). When bound to a loopback address, requests
+must carry a loopback `Host` header; set `allowForeignHost: true` only if a
+foreign hostname must reach the server anyway.
 
 ### Discovery
 
@@ -97,15 +100,28 @@ all leases owned by one broker.
 | `GET /plugins/<id>` | That mount's entry page |
 
 `HEAD` is supported for all read routes. Other methods return `405` with an
-`Allow` header, unknown routes and missing files return `404`, and auth or path
-escape failures return `403`. `OPTIONS` answers `204` but deliberately emits no
-CORS allow headers. Range requests are not implemented; responses stream the
-whole file.
+`Allow` header, unknown routes and missing files return `404`, and foreign
+`Host` headers, auth, or path escape failures return `403`. `OPTIONS` answers
+`204` but deliberately emits no CORS allow headers. Range requests are not
+implemented; responses stream the whole file.
 
 ## Security model
 
 - Binds loopback by default. Passing a non-loopback `host` is an explicit
   operator decision.
+- When bound to a loopback host (`127.0.0.1`, any other `127.0.0.0/8`
+  address, `::1`, or `localhost`), requests must name a loopback host in their
+  `Host` header: `localhost` in any case (including `*.localhost` and an
+  optional trailing dot), a `127.0.0.0/8` address, `::1`, or an IPv4-mapped
+  loopback address. Anything else gets `403`, including `/healthz`, `/status`,
+  and `OPTIONS`; `403` responses carry the same security headers as other
+  responses. This blocks DNS rebinding, where an attacker-controlled hostname
+  resolves to the loopback listener. Missing `Host` headers are allowed
+  because they cannot name an attacker domain (Bun rejects HTTP/1.1 requests
+  without one before they reach the handler); empty or malformed values are
+  rejected. `allowForeignHost: true` disables the check. A non-loopback bind
+  skips it automatically, because that bind is already an explicit decision to
+  expose the server.
 - Path resolution rejects empty values, NUL/control characters, backslashes,
   absolute paths, drive prefixes, and `.`/`..` segments (including encoded
   forms), then compares real paths so symlinks cannot escape the mount root.
