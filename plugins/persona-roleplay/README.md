@@ -19,7 +19,7 @@ Tests are offline and dependency-free. They stub the host `ExtensionAPI` and cov
 | Surface | Kind | Purpose |
 | --- | --- | --- |
 | `persona_roleplay_status` | Tool, `read` | Current mode/config, pending batch, predicted next arrival, debt, rounds/allowance, mood, last decision, capabilities, and blocked Host-only capabilities. |
-| `persona_roleplay_decide` | Tool, `write` | Submit one message (`text`, optional `trigger`, `mention`, `replyToBot`) and receive a timing decision. Host-only config fields in arguments are rejected. |
+| `persona_roleplay_decide` | Tool, `write` | Submit one message (`text`) and/or a batch (`messages`, up to 64 entries of `id`/`text`) and receive a timing decision. Host-only config fields in arguments are rejected. |
 | `/persona-roleplay` | Command | `status`, `decide <text>`, `reset`, or `help`. |
 
 Host wiring:
@@ -57,12 +57,25 @@ if (decision.action === "wait") {
 - `reason`: a stable machine code such as `mention`, `debounce`, `probability_gate`, `debt_repayment`, `allowance_exhausted`, `silent_check_wait`, `silent_check_no_speech`, `silent_check_initiative`, or `invalid_input`.
 - `priority`: `100` mention, `60` normal speak, `45–50` silent-check speak, `20–22` wait, `6–10` silent, `0` invalid/none.
 
-A malformed decide input (`null`, a primitive, an unknown trigger, a non-list `messages` field, or an all-invalid message list) returns `{ valid: false, action: "silent", reason: "invalid_input" }` with zeroed batch data. It never throws, even if the injected clock or RNG throws.
+A malformed decide input (`null`, a primitive, an unknown trigger, a non-list `messages` field, an all-invalid message list, or a non-string `text`) returns `{ valid: false, action: "silent", reason: "invalid_input" }` with zeroed batch data. It never throws, even if the injected clock or RNG throws. When `messages` and `text` are both supplied, `messages` is ingested first and `text` is appended as one more message.
+
+### Tool batch input
+
+`persona_roleplay_decide` accepts `text`, `messages`, or both:
+
+- `messages` is an array of `{ id, text, at?, userName?, mentionsBot?, replyToBot? }` entries. `id` and `text` are required non-empty strings; `id` feeds the engine dedupe set, so replayed entries are ignored.
+- The combined call accepts at most **64** messages (batch entries plus a trailing `text`). More is rejected at the tool boundary instead of being silently dropped.
+- Each entry's `mentionsBot`/`replyToBot` keeps the mention bypass for that entry. The top-level `mention`/`replyToBot` flags apply to `text`; when `text` is omitted they mark the last batch entry.
+- Requests that carry neither input, an empty batch without text, a non-array `messages`, a non-string `text`, or a malformed entry fail before engine state changes (a whitespace-only `text` counts as absent):
+  - `invalid_input` — neither `text` nor a usable `messages` entry was supplied.
+  - `invalid_messages` — `messages` is not an array or an entry lacks a non-empty `id`/`text`; `invalid` lists `{ index, field }`.
+  - `batch_too_large` — more than 64 messages were submitted; `limit` and `count` are included.
+- Successful responses include `ingested: { accepted, duplicates, invalid, dropped }`, so replayed IDs and caps are observable.
 
 ### Batch ingestion and caps
 
 - Message IDs are deduplicated in a bounded insertion-order map (256 entries).
-- A pending batch accepts at most **64 messages**, **2,000 chars per message**, and **20,000 chars total**. Extra messages are dropped and flagged `pending.truncated`; overlong text is sliced.
+- A pending batch accepts at most **64 messages**, **2,000 chars per message**, and **20,000 chars total**. Extra messages are dropped and flagged `pending.truncated`; overlong text is sliced. The decide tool rejects batches beyond 64 up front, so this cap applies to direct engine/Host ingestion and to accumulated pending state.
 - Arrival timestamps are clamped to the engine clock (never future-dated) and the last 16 positive inter-arrival gaps feed silent-check prediction.
 - Recognised message aliases: `id`/`messageId`, `text`/`content`, `at`/`timestamp`, `userName`/`user`/`user.name`.
 - A batch is consumed by `speak` and `silent`; `wait` keeps it for the next check.
@@ -169,7 +182,7 @@ interface RoleplayDecision {
 
 ## Security and limitations
 
-- Configuration is Host-only. `persona_roleplay_decide` and `persona_roleplay_status` reject `config`, `frequency`, `mode`, `cadence`, drift/quote/anchor/reaction settings, `maxSegments`, `botName`, `roundWindowMs`, allowance/debt/rounds, `rng`, `now`, and grant fields anywhere in their arguments with `permission_denied`.
+- Configuration is Host-only. `persona_roleplay_decide` and `persona_roleplay_status` reject `config`, `frequency`, `mode`, `cadence`, drift/quote/anchor/reaction settings, `maxSegments`, `botName`, `roundWindowMs`, allowance/debt/rounds, `rng`, `now`, and grant fields anywhere in their arguments — including inside `messages` entries — with `permission_denied`.
 - No network, filesystem, or model access. No credentials are accepted, stored, or transmitted.
 - The plugin emits decisions and style tags only. It does not render text, synthesize voice, or mutate any platform state.
 - State is in-memory per engine instance; persistence, scheduling, and model generation belong to the Host.

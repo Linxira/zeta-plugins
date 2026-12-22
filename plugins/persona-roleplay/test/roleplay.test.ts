@@ -456,6 +456,34 @@ describe("batch bounds, dedupe and malformed input", () => {
 		expect(harness.engine.decide({ trigger: "MESSAGES" }).valid).toBe(true);
 	});
 
+	test("messages are ingested before a trailing text", () => {
+		const harness = makeHarness({ frequency: 1 });
+		const decision = harness.engine.decide({
+			trigger: "messages",
+			messages: [
+				{ id: "a", text: "one" },
+				{ id: "b", text: "two" },
+			],
+			text: "three",
+		});
+		expect(decision.valid).toBe(true);
+		expect(decision.action).toBe("wait");
+		expect(decision.batch.count).toBe(3);
+		expect(harness.engine.getState().pending.count).toBe(3);
+	});
+
+	test("a non-string text is rejected even alongside messages", () => {
+		const harness = makeHarness({ frequency: 1 });
+		const decision = harness.engine.decide({
+			trigger: "messages",
+			messages: [{ id: "a", text: "one" }],
+			text: 5,
+		});
+		expect(decision.valid).toBe(false);
+		expect(decision.reason).toBe("invalid_input");
+		expect(harness.engine.getState().pending.count).toBe(0);
+	});
+
 	test("invalid host config values fall back to bounded defaults", () => {
 		const engine = createRoleplayEngine({
 			config: {

@@ -1017,6 +1017,9 @@ export function createRoleplayEngine(options: RoleplayEngineInit = {}): Roleplay
 			const trigger = normalizeRoleplayTrigger(source.trigger);
 			if (trigger === null) return invalidDecision("invalid_input", at);
 
+			if (source.text !== undefined && typeof source.text !== "string") {
+				return invalidDecision("invalid_input", at);
+			}
 			if (source.messages !== undefined) {
 				const list = Array.isArray(source.messages)
 					? source.messages
@@ -1028,8 +1031,9 @@ export function createRoleplayEngine(options: RoleplayEngineInit = {}): Roleplay
 				if (list.length > 0 && result.accepted === 0 && result.invalid === list.length) {
 					return invalidDecision("invalid_input", at);
 				}
-			} else if (source.text !== undefined) {
-				if (typeof source.text !== "string") return invalidDecision("invalid_input", at);
+			}
+			if (source.text !== undefined) {
+				// A batch is ingested first; a trailing `text` is one more message.
 				ingestList(
 					[
 						{
