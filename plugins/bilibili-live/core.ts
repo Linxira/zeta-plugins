@@ -778,6 +778,186 @@ export interface EventWindow {
 	truncated: boolean;
 }
 
+// ============================================================================
+// Windowed digest (pure; no timers/network)
+// ============================================================================
+
+export interface DigestEvent {
+	id: string;
+	seq: number;
+	kind: LiveEventKind;
+	user: LiveEventUser;
+	content: string;
+	price?: number;
+}
+
+export interface LiveDigest {
+	window: {
+		fromSeq: number | null;
+		toSeq: number;
+		count: number;
+		reset: boolean;
+		truncated: boolean;
+	};
+	counts: Record<LiveEventKind, number>;
+	highlights: DigestEvent[];
+	questions: DigestEvent[];
+	topUsers: Array<{ user: LiveEventUser; count: number; kinds: LiveEventKind[] }>;
+	topics: Array<{ term: string; count: number }>;
+	room: RoomStatus | null;
+}
+
+export interface DigestOptions {
+	maxTopics?: number;
+	maxQuestions?: number;
+	maxHighlights?: number;
+	maxUsers?: number;
+}
+
+export interface LiveDigestOptions extends DigestOptions {
+	since?: number;
+	limit?: number;
+}
+
+const DIGEST_KIND_WEIGHT: Record<LiveEventKind, number> = {
+	super_chat: 100,
+	gift: 80,
+	member: 60,
+	danmaku: 10,
+	room_status: 0,
+};
+
+const TOPIC_STOPWORDS: Readonly<Record<string, true>> = {
+	the: true, and: true, you: true, that: true, this: true, for: true, with: true, have: true,
+	not: true, are: true, but: true, was: true, what: true, just: true, from: true, they: true,
+	your: true, about: true, there: true, here: true, 主播: true, 直播: true, 这个: true,
+	那个: true, 什么: true, 我们: true, 你们: true, 他们: true, 就是: true, 然后: true,
+	可以: true, 一个: true, 不是: true, 没有: true, 现在: true, 真的: true, 好的: true,
+	谢谢: true, 哈哈: true, 一下: true, 还是: true, 已经: true, 怎么: true, 这么: true,
+	因为: true, 所以: true,
+};
+
+function digestEvent(event: QueuedEvent): DigestEvent {
+	return {
+		id: event.id,
+		seq: event.seq,
+		kind: event.kind,
+		user: { id: event.user.id, name: event.user.name },
+		content: event.content.slice(0, 200),
+		...(event.price !== undefined ? { price: event.price } : {}),
+	};
+}
+
+function digestPriority(event: QueuedEvent): number {
+	const price = typeof event.price === "number" && Number.isFinite(event.price) ? Math.max(0, event.price) : 0;
+	return DIGEST_KIND_WEIGHT[event.kind] + Math.min(price, 10_000) / 100 + event.seq / 1_000_000;
+}
+
+function digestTopics(
+	events: readonly QueuedEvent[],
+	maxTopics: number,
+): Array<{ term: string; count: number }> {
+	const counts = new Map<string, number>();
+	const add = (term: string): void => {
+		const normalized = term.trim().toLowerCase();
+		if (normalized.length < 2 || TOPIC_STOPWORDS[normalized] === true) return;
+		counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+	};
+	for (const event of events) {
+		if (event.kind === "room_status") continue;
+		const content = event.content;
+		for (const match of content.matchAll(/[A-Za-z0-9_]{2,}/g)) add(match[0]!);
+		for (const run of content.matchAll(/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]{2,}/g)) {
+			const chars = Array.from(run[0]!);
+			for (let index = 0; index < chars.length - 1; index += 1) {
+				add(`${chars[index]}${chars[index + 1]}`);
+				if (counts.size > 4096) break;
+			}
+		}
+	}
+	return [...counts.entries()]
+		.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+		.slice(0, maxTopics)
+		.map(([term, count]) => ({ term, count }));
+}
+
+/**
+ * Build a bounded window digest from retained events. This is intentionally
+ * deterministic and side-effect free; the pipeline supplies `reset`/`truncated`
+ * from its cursor window.
+ */
+export function buildLiveDigest(
+	events: readonly QueuedEvent[],
+	options: DigestOptions = {},
+	room: RoomStatus | null = null,
+): LiveDigest {
+	const counts: Record<LiveEventKind, number> = {
+		danmaku: 0,
+		super_chat: 0,
+		gift: 0,
+		member: 0,
+		room_status: 0,
+	};
+	const highlights: QueuedEvent[] = [];
+	const questions: QueuedEvent[] = [];
+	const users = new Map<string, { user: LiveEventUser; count: number; kinds: Set<LiveEventKind> }>();
+
+	for (const event of events) {
+		counts[event.kind] += 1;
+		if (event.kind !== "room_status") {
+			if (event.kind === "super_chat" || event.kind === "gift" || event.kind === "member") {
+				highlights.push(event);
+			}
+			if (/[?？]/.test(event.content)) questions.push(event);
+			const key = `${event.user.id}\u001f${event.user.name}`;
+			const entry = users.get(key);
+			if (entry === undefined) {
+				users.set(key, {
+					user: { id: event.user.id, name: event.user.name },
+					count: 1,
+					kinds: new Set([event.kind]),
+				});
+			} else {
+				entry.count += 1;
+				entry.kinds.add(event.kind);
+			}
+		}
+	}
+
+	const maxHighlights = Math.max(1, Math.min(20, Math.trunc(options.maxHighlights ?? 8)));
+	const maxQuestions = Math.max(1, Math.min(20, Math.trunc(options.maxQuestions ?? 5)));
+	const maxUsers = Math.max(1, Math.min(20, Math.trunc(options.maxUsers ?? 5)));
+	const maxTopics = Math.max(1, Math.min(30, Math.trunc(options.maxTopics ?? 10)));
+
+	highlights.sort((a, b) => digestPriority(b) - digestPriority(a) || b.seq - a.seq);
+	questions.sort((a, b) => b.seq - a.seq);
+
+	const topUsers = [...users.values()]
+		.sort((a, b) => b.count - a.count || a.user.name.localeCompare(b.user.name))
+		.slice(0, maxUsers)
+		.map(entry => ({
+			user: entry.user,
+			count: entry.count,
+			kinds: [...entry.kinds].sort(),
+		}));
+
+	return {
+		window: {
+			fromSeq: events.length > 0 ? events[0]!.seq : null,
+			toSeq: events.length > 0 ? events[events.length - 1]!.seq : 0,
+			count: events.length,
+			reset: false,
+			truncated: false,
+		},
+		counts,
+		highlights: highlights.slice(0, maxHighlights).map(digestEvent),
+		questions: questions.slice(0, maxQuestions).map(digestEvent),
+		topUsers,
+		topics: digestTopics(events, maxTopics),
+		room,
+	};
+}
+
 export interface PipelineStats {
 	accepted: number;
 	duplicates: number;
@@ -959,6 +1139,20 @@ export class LiveEventPipeline {
 		const events =
 			filtered.length > cappedLimit ? filtered.slice(filtered.length - cappedLimit) : filtered;
 		return { cursor, events, reset, truncated };
+	}
+
+	/** Build a bounded digest of retained events and the latest room state. */
+	digest(options: LiveDigestOptions = {}): LiveDigest {
+		const window = this.eventsSince(options.since, options.limit ?? DEFAULT_EVENT_LIMIT);
+		const digest = buildLiveDigest(window.events, options, this.latestRoom);
+		return {
+			...digest,
+			window: {
+				...digest.window,
+				reset: window.reset,
+				truncated: window.truncated,
+			},
+		};
 	}
 
 	clear(): void {

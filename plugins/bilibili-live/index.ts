@@ -27,6 +27,7 @@ import {
 
 export const STATUS_TOOL = "bilibili_live_status";
 export const EVENTS_TOOL = "bilibili_live_events";
+export const DIGEST_TOOL = "bilibili_live_digest";
 export const NORMALIZE_TOOL = "bilibili_live_normalize";
 export const SEND_TOOL = "bilibili_live_send";
 export const COMMAND_NAME = "bilibili-live";
@@ -205,6 +206,34 @@ export function createBilibiliLivePlugin(
 	});
 
 	pi.registerTool({
+		name: DIGEST_TOOL,
+		label: "Bilibili live digest",
+		description:
+			"Build a bounded window digest from retained live events: counts by kind, high-value SC/gift/member highlights, questions, top users, top topics, latest room state, and cursor reset/truncation flags. Read-only and offline.",
+		approval: "read",
+		parameters: Type.Object({
+			since: Type.Optional(Type.Number({ description: "Digest events with seq greater than this cursor" })),
+			limit: Type.Optional(Type.Number({ description: "Maximum retained events to digest (default 50, capped by queue)" })),
+			maxTopics: Type.Optional(Type.Number({ description: "Maximum topics (1-30, default 10)" })),
+			maxQuestions: Type.Optional(Type.Number({ description: "Maximum questions (1-20, default 5)" })),
+			maxHighlights: Type.Optional(Type.Number({ description: "Maximum SC/gift/member highlights (1-20, default 8)" })),
+			maxUsers: Type.Optional(Type.Number({ description: "Maximum top users (1-20, default 5)" })),
+		}),
+		async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
+			const digest = pipeline.digest({
+				...(typeof params?.since === "number" ? { since: params.since } : {}),
+				...(typeof params?.limit === "number" ? { limit: params.limit } : {}),
+				...(typeof params?.maxTopics === "number" ? { maxTopics: params.maxTopics } : {}),
+				...(typeof params?.maxQuestions === "number" ? { maxQuestions: params.maxQuestions } : {}),
+				...(typeof params?.maxHighlights === "number" ? { maxHighlights: params.maxHighlights } : {}),
+				...(typeof params?.maxUsers === "number" ? { maxUsers: params.maxUsers } : {}),
+			});
+			const details = { ok: true, digest };
+			return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details };
+		},
+	});
+
+	pi.registerTool({
 		name: NORMALIZE_TOOL,
 		label: "Normalize Bilibili live event",
 		description:
@@ -286,7 +315,7 @@ export function createBilibiliLivePlugin(
 	});
 
 	pi.registerCommand(COMMAND_NAME, {
-		description: "Bilibili live status, event normalization, and Host-granted send",
+		description: "Bilibili live status, event digest, normalization, and Host-granted send",
 		handler: async (args: string, ctx) => {
 			const t = translateFrom(ctx);
 			const trimmed = String(args ?? "").trim();
@@ -327,12 +356,39 @@ export function createBilibiliLivePlugin(
 				return;
 			}
 
+			if (subcommand === "digest") {
+				const sinceArg = tail.length > 0 ? Number(tail.split(/\s+/)[0]) : undefined;
+				const digest = pipeline.digest({
+					since: sinceArg !== undefined && Number.isFinite(sinceArg) ? sinceArg : undefined,
+					limit: 50,
+				});
+				const counts = digest.counts;
+				const line = t(
+					"digest.summary",
+					"digest={count} window={from}..{to} danmaku={danmaku} sc={sc} gift={gift} member={member} questions={questions} topics={topics}",
+				)
+					.replace("{count}", String(digest.window.count))
+					.replace("{from}", String(digest.window.fromSeq ?? "—"))
+					.replace("{to}", String(digest.window.toSeq))
+					.replace("{danmaku}", String(counts.danmaku))
+					.replace("{sc}", String(counts.super_chat))
+					.replace("{gift}", String(counts.gift))
+					.replace("{member}", String(counts.member))
+					.replace("{questions}", String(digest.questions.length))
+					.replace("{topics}", String(digest.topics.length));
+				ctx.ui.notify(line);
+				if (digest.topics.length > 0) {
+					ctx.ui.notify(digest.topics.map(topic => `${topic.term}×${topic.count}`).join(" · "));
+				}
+				return;
+			}
+
 			if (subcommand === "normalize") {
 				if (!tail) {
 					ctx.ui.notify(
 						t(
 							"command.help",
-							"Usage: /bilibili-live [status|events [since]|normalize <json>|send <reply|danmaku> <text>]",
+							"Usage: /bilibili-live [status|events [since]|digest [since]|normalize <json>|send <reply|danmaku> <text>]",
 						),
 						"warning",
 					);
@@ -383,7 +439,7 @@ export function createBilibiliLivePlugin(
 			ctx.ui.notify(
 				`${t("command.unknown", "Unknown subcommand: {command}").replace("{command}", subcommand.slice(0, 32))}\n${t(
 					"command.help",
-					"Usage: /bilibili-live [status|events [since]|normalize <json>|send <reply|danmaku> <text>]",
+					"Usage: /bilibili-live [status|events [since]|digest [since]|normalize <json>|send <reply|danmaku> <text>]",
 				)}`,
 				"warning",
 			);

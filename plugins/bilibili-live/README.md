@@ -1,6 +1,6 @@
 # bilibili-live
 
-Official Zeta plugin for Bilibili live events. It normalizes danmaku, super chat, gift, member/guard, and room-status events into a bounded, deduplicated stream, exposes read-only status/event tools and a slash command, and gates every outbound reply/send request behind an explicit Host `external.send` grant.
+Official Zeta plugin for Bilibili live events. It normalizes danmaku, super chat, gift, member/guard, and room-status events into a bounded, deduplicated stream, exposes read-only status/event/digest tools and a slash command, and gates every outbound reply/send request behind an explicit Host `external.send` grant.
 
 The plugin core is offline: it contains no network client, no filesystem access, and no credential handling. Stream keys, cookies, and account tokens stay in Host configuration and are never read, logged, or returned by this plugin. A Host supplies connector callbacks (`subscribe`, `sendReply`, `sendDanmaku`, optional `hasGrant`) and grants; tests use mocked callbacks only.
 
@@ -11,7 +11,7 @@ bilibili-live/
 ├── package.json          # @linxiraos/zeta-plugin-bilibili-live + zeta manifest
 ├── plugin.json           # catalogue entry + declarative/HTML panels
 ├── index.ts              # extension factory: tools + /bilibili-live command
-├── core.ts               # pure normalization, queue, cursor/dedup, rate limit, moderation, grants
+├── core.ts               # pure normalization, queue, cursor/dedup, rate limit, moderation, grants, digest
 ├── pages/live.html       # self-contained normalized event stream view (no CDN or network calls)
 ├── locales/en.json
 ├── locales/zh.json
@@ -30,11 +30,26 @@ All tools except `bilibili_live_send` use `approval: "read"`. The send tool decl
 | --- | --- |
 | tool `bilibili_live_status` | Room, connector mode (`none` or `host-adapter`), queue size/dropped count, cursor, latest room status, and whether `external.send` is granted. |
 | tool `bilibili_live_events` | Normalized events after an optional `since` cursor (`seq`), bounded by `limit`; returns `cursor`, `reset`, `truncated`, `events`, and `rows` for list panels. |
+| tool `bilibili_live_digest` | Bounded window digest: counts by kind, high-value SC/gift/member highlights, questions, top users, top topics, latest room state, and cursor `reset`/`truncated`. Read-only and offline. |
 | tool `bilibili_live_normalize` | Parse and normalize one raw event JSON string with the same limits/moderation hooks as the feed, without enqueueing it. |
 | tool `bilibili_live_send` | Request an explicit Host-granted outbound `reply` or `danmaku` through the Host adapter. Denied without a Host `external.send` grant. |
-| command `/bilibili-live` | `status` (default), `events [since]`, `normalize <json>`, `send <reply\|danmaku> <text>`. |
+| command `/bilibili-live` | `status` (default), `events [since]`, `digest [since]`, `normalize <json>`, `send <reply\|danmaku> <text>`. |
 
 Panels declared in `plugin.json`: a status list, a live-events list, and the `pages/live.html` stream view. The page renders bundled sample events until the host bridge (`window.__zetaPage.callTool`) is detected, uses `textContent` only, and makes no network requests.
+
+## Window digest
+
+`bilibili_live_digest` (`since?`, `limit?`, `maxTopics?`, `maxQuestions?`, `maxHighlights?`, `maxUsers?`) builds a deterministic window summary from the retained queue:
+
+- `window`: `fromSeq`..`toSeq`, count, `reset`, `truncated`
+- `counts`: danmaku / super_chat / gift / member / room_status
+- `highlights`: SC/gift/member ranked by kind weight, price and seq (max 8)
+- `questions`: content containing `?`/`？` (max 5, newest first)
+- `topUsers`: most active users with their event kinds (max 5)
+- `topics`: ASCII words + CJK bigrams, stopword-filtered (max 10)
+- `room`: latest room status if one was received
+
+It never calls the network, reads credentials, or mutates the queue; it is safe to feed into `stream_persona_audience` / a Host batch decision loop. The `/bilibili-live digest [since]` command prints the same summary counts and topics.
 
 ## Raw event shapes
 

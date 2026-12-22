@@ -19,7 +19,7 @@ Public monorepo for official Zeta plugins. The Zeta runtime, plugin loader, plug
 | `plugins/companion` | Unified companion plugin with LEVEL 2D (Live2D) and LEVEL 3D (VRM) modes, pet mode, a deterministic performance core (breath, blink, gaze, visemes, gestures) with renderer adapters, and main-model-controlled action APIs. Rendering/assets stay outside Zeta core. |
 | `plugins/vision-multimodal` | Vision fallback and multimodal input/image handling via Zeta SDK/tool contracts. |
 | `plugins/notes-whiteboard` | Notes and Excalidraw-compatible whiteboard page/plugin. |
-| `plugins/bilibili-live` | Bilibili live danmaku/member/gift event connector with explicit Host grants; no model-owned credentials. |
+| `plugins/bilibili-live` | Bilibili live danmaku/member/gift event connector with windowed digest, priority highlights and explicit Host grants; no model-owned credentials. |
 | `plugins/stream-persona` | Livestream persona/director combining voice, companion, memory and live-chat plugins; user/Host controls stream keys, monetization and platform compliance. |
 | `plugins/persona-roleplay` | Human-like roleplay policy for group chat and autonomous streams: speak/silence timing, debounce, quotes, attention drift, mood and multi-message cadence. |
 

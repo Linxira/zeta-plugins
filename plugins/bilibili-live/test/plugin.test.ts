@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import bilibiliLivePlugin, {
 	COMMAND_NAME,
+	DIGEST_TOOL,
 	EVENTS_TOOL,
 	LIVE_PAGE,
 	NORMALIZE_TOOL,
@@ -218,11 +219,12 @@ describe("extension registration and offline behaviour", () => {
 		const host = fakeHost();
 		bilibiliLivePlugin(host.api);
 		expect([...host.tools.keys()].sort()).toEqual(
-			[EVENTS_TOOL, NORMALIZE_TOOL, SEND_TOOL, STATUS_TOOL].sort(),
+			[DIGEST_TOOL, EVENTS_TOOL, NORMALIZE_TOOL, SEND_TOOL, STATUS_TOOL].sort(),
 		);
 		expect([...host.commands.keys()]).toEqual([COMMAND_NAME]);
 		expect(host.tools.get(STATUS_TOOL)?.approval).toBe("read");
 		expect(host.tools.get(EVENTS_TOOL)?.approval).toBe("read");
+		expect(host.tools.get(DIGEST_TOOL)?.approval).toBe("read");
 		expect(host.tools.get(NORMALIZE_TOOL)?.approval).toBe("read");
 		expect(host.tools.get(SEND_TOOL)?.approval).toBe("exec");
 
@@ -278,6 +280,20 @@ describe("extension registration and offline behaviour", () => {
 		const afterCursor = await runTool(host.tools, EVENTS_TOOL, { since: 3, limit: 2 });
 		const afterList = afterCursor.details?.events as Array<{ seq: number }>;
 		expect(afterList.map(event => event.seq)).toEqual([4, 5]);
+		const digest = await runTool(host.tools, DIGEST_TOOL, {});
+		expect(digest.details?.ok).toBe(true);
+		const digestPayload = digest.details?.digest as {
+			window: { count: number; toSeq: number };
+			counts: Record<string, number>;
+			highlights: Array<{ kind: string }>;
+			questions: Array<unknown>;
+			topics: Array<unknown>;
+		};
+		expect(digestPayload.window).toMatchObject({ count: 5, toSeq: 5 });
+		expect(digestPayload.counts).toMatchObject({ danmaku: 1, super_chat: 1, gift: 1, member: 1, room_status: 1 });
+		expect(digestPayload.highlights.map(item => item.kind)).toEqual(["super_chat", "gift", "member"]);
+		expect(Array.isArray(digestPayload.questions)).toBe(true);
+		expect(Array.isArray(digestPayload.topics)).toBe(true);
 
 		const status = await runTool(host.tools, STATUS_TOOL, {});
 		expect(status.details?.connection).toBe("host-adapter");

@@ -1,7 +1,7 @@
 {
 	"name": "@linxiraos/zeta-plugin-bilibili-live",
 	"version": "0.0.1",
-	"description": "Bilibili live event normalization, bounded event stream state, moderation hooks, and explicit Host-granted outbound reply/send requests. No embedded network connection or credentials.",
+	"description": "Bilibili live event normalization, bounded event stream state, windowed digest, moderation hooks, and explicit Host-granted outbound reply/send requests. No embedded network connection or credentials.",
 	"type": "module",
 	"license": "MIT",
 	"zeta": {

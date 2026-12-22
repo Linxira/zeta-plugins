@@ -5,7 +5,7 @@
     "name": "Linxira"
   },
   "metadata": {
-    "description": "Official Zeta plugins: voice, memory, research, companion 2D/3D, vision, notes, live connectors and livestream persona",
+    "description": "Official Zeta plugins: voice, memory, research, companion 2D/3D performance, roleplay, vision, notes, live connectors and livestream persona",
     "version": "0.0.1",
     "pluginRoot": "./plugins"
   },
@@ -48,7 +48,7 @@
     },
     {
       "name": "bilibili-live",
-      "description": "Bilibili live danmaku/member/gift event connector with explicit Host grants",
+      "description": "Bilibili live danmaku/member/gift event connector with windowed digest and explicit Host grants",
       "source": "./plugins/bilibili-live",
       "category": "integrations"
     },

@@ -653,3 +653,54 @@ describe("outbound grant gate and dispatch", () => {
 		}
 	});
 });
+
+describe("live digest", () => {
+	function raw(kind: string, id: string, name: string, content: string, extra: Record<string, unknown> = {}) {
+		return {
+			kind,
+			id,
+			roomId: "12345",
+			timestamp: FIXED_NOW,
+			user: { id: `u-${name}`, name },
+			content,
+			...extra,
+		};
+	}
+
+	test("summarizes counts, highlights, questions, users, topics and room", () => {
+		const pipeline = new LiveEventPipeline({ rateLimit: false, now: () => FIXED_NOW });
+		pipeline.ingest(raw("danmaku", "d1", "alice", "这个游戏真好玩？"));
+		pipeline.ingest(raw("danmaku", "d2", "bob", "今晚玩什么？"));
+		pipeline.ingest(raw("super_chat", "sc1", "carol", "支持一下", { price: 30 }));
+		pipeline.ingest(raw("gift", "g1", "dave", "送出礼物", { giftName: "Starlight", count: 2, price: 20 }));
+		pipeline.ingest(raw("member", "m1", "erin", "上舰", { guardLevel: 3, price: 198 }));
+		pipeline.ingest(raw("room_status", "r1", "room", "", { liveStatus: 1, title: "Cozy stream", viewerCount: 42 }));
+
+		const digest = pipeline.digest();
+		expect(digest.window).toMatchObject({ fromSeq: 1, toSeq: 6, count: 6, reset: false, truncated: false });
+		expect(digest.counts).toEqual({ danmaku: 2, super_chat: 1, gift: 1, member: 1, room_status: 1 });
+		expect(digest.highlights.map(item => item.kind)).toEqual(["super_chat", "gift", "member"]);
+		expect(digest.questions.map(item => item.id)).toEqual(["d2", "d1"]);
+		expect(digest.topUsers[0]).toMatchObject({ user: { name: "alice" }, count: 1 });
+		expect(digest.topics.some(topic => topic.term === "游戏")).toBe(true);
+		expect(digest.room).toMatchObject({ liveStatus: "live", title: "Cozy stream", viewerCount: 42 });
+	});
+
+	test("reports cursor reset/truncation and handles an empty window", () => {
+		const pipeline = new LiveEventPipeline({ maxQueueSize: 2, rateLimit: false, now: () => FIXED_NOW });
+		for (let index = 1; index <= 4; index += 1) {
+			pipeline.ingest(raw("danmaku", `d${index}`, "alice", `line ${index}`));
+		}
+		const truncated = pipeline.digest({ since: 0 });
+		expect(truncated.window.truncated).toBe(true);
+		expect(truncated.window.count).toBe(2);
+		const reset = pipeline.digest({ since: 99 });
+		expect(reset.window.reset).toBe(true);
+		expect(reset.window.count).toBe(2);
+
+		const empty = new LiveEventPipeline({ now: () => FIXED_NOW }).digest();
+		expect(empty.window).toMatchObject({ fromSeq: null, toSeq: 0, count: 0 });
+		expect(empty.highlights).toEqual([]);
+		expect(empty.topics).toEqual([]);
+	});
+});
